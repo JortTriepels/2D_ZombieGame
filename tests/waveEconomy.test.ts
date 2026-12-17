@@ -30,6 +30,7 @@ function makeInput(overrides: Partial<InputSnapshot> = {}): InputSnapshot {
     interactHeld: false,
     interactJustPressed: false,
     pauseJustPressed: false,
+    toggleLightingJustPressed: false,
     ...overrides,
   };
 }

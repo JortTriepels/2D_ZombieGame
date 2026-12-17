@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SECTOR 9 — Top-Down 2D Zombies Survival</title>
-    <script type="module" crossorigin src="/assets/index-C5bzPjie.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-D2Ly-SEM.css">
+    <title>DEAD PROTOCOL — Top-Down 2D Zombies Survival</title>
+    <script type="module" crossorigin src="/assets/index-DeVIHzch.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CbrtWVjc.css">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -18,6 +18,7 @@
       <div class="hud-top-left">
         <div id="hud-zone" class="pill-badge">SPAWN LOBBY</div>
         <div id="hud-power" class="pill-badge power-off">POWER: OFF</div>
+        <div id="hud-lighting" class="pill-badge lighting-locked">LIGHT: DARK (LOCKED)</div>
       </div>
 
       <div class="hud-top-center">
@@ -28,6 +29,8 @@
         <div id="hud-zombies-left" class="pill-badge">UNDEAD: 10</div>
         <div id="hud-fps" class="pill-badge muted">60 FPS</div>
       </div>
+
+      <div id="hud-toast" class="hidden"></div>
 
       <div id="hud-announcement" class="hidden">
         <div id="announcement-title">ROUND 1</div>
@@ -79,33 +82,34 @@
       </div>
     </div>
 
-    <!-- Start Menu Overlay -->
+    <!-- Homescreen & Map Selection Overlay -->
     <div id="menu-overlay" class="modal-overlay">
-      <div class="modal-card">
-        <div class="modal-kicker">SECTOR 9 CONTAINMENT BREACH</div>
-        <h1 class="game-title">DEAD PROTOCOL</h1>
-        <p class="modal-desc">
-          Survive endless rounds in a 4-zone facility. Repair barricades, open doors, restore power,
-          roll the Mystery Box, drink Perks, and Pack-a-Punch your arsenal.
-        </p>
-
-        <div class="controls-grid">
-          <div><kbd>WASD</kbd> Move</div>
-          <div><kbd>Mouse</kbd> Aim &amp; Fire</div>
-          <div><kbd>Shift</kbd> Sprint</div>
-          <div><kbd>R</kbd> Reload</div>
-          <div><kbd>Q</kbd> / <kbd>Scroll</kbd> Swap</div>
-          <div><kbd>V</kbd> Quick Knife</div>
-          <div><kbd>E</kbd> / <kbd>F</kbd> Interact / Repair</div>
-          <div><kbd>Esc</kbd> / <kbd>P</kbd> Pause</div>
+      <div class="modal-card homescreen-card">
+        <div class="homescreen-header">
+          <div class="modal-kicker">TOP-DOWN TACTICAL ZOMBIES SURVIVAL</div>
+          <h1 class="game-title">DEAD PROTOCOL</h1>
+          <p class="modal-desc">
+            Select a containment zone, fortify barricades, restore main power to unlock Full Lighting &amp;
+            Perks, and survive endless escalating waves.
+          </p>
         </div>
 
-        <div class="tip-box">
-          <strong>Precision Crits:</strong> Center-mass shots on a zombie's head core deal
-          <strong>2x+ critical damage</strong> and award <strong>+100 pts</strong> on kill.
+        <div class="section-label">SELECT OPERATION MAP</div>
+        <div id="map-cards-grid" class="map-cards-grid"></div>
+
+        <div class="controls-bar">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>Mouse</kbd> Aim / Fire</span>
+          <span><kbd>Shift</kbd> Sprint</span>
+          <span><kbd>R</kbd> Reload</span>
+          <span><kbd>Q</kbd> Swap</span>
+          <span><kbd>V</kbd> Knife</span>
+          <span><kbd>E</kbd>/<kbd>F</kbd> Interact</span>
+          <span><kbd>L</kbd> Lighting</span>
+          <span><kbd>Esc</kbd> Pause</span>
         </div>
 
-        <button id="btn-start" class="btn-primary">DEPLOY TO SECTOR 9</button>
+        <button id="btn-start" class="btn-primary deploy-btn">DEPLOY TO SECTOR 9 FACILITY</button>
       </div>
     </div>
 
@@ -121,6 +125,18 @@
           <button id="btn-mute" class="btn-secondary">Mute</button>
         </div>
 
+        <div class="lighting-panel">
+          <div class="lighting-panel-info">
+            <div id="pause-lighting-label" class="lighting-label">Lighting Mode: Current</div>
+            <div id="pause-lighting-hint" class="lighting-hint">
+              Turn on Power to unlock Full Lighting
+            </div>
+          </div>
+          <button id="btn-pause-lighting" class="btn-secondary lighting-btn" disabled>
+            Locked
+          </button>
+        </div>
+
         <div class="controls-grid small">
           <div><kbd>WASD</kbd> Move</div>
           <div><kbd>Shift</kbd> Sprint</div>
@@ -128,11 +144,16 @@
           <div><kbd>Q</kbd> Swap Gun</div>
           <div><kbd>V</kbd> Knife</div>
           <div><kbd>E</kbd>/<kbd>F</kbd> Interact</div>
+          <div><kbd>L</kbd> Lighting Mode</div>
+          <div><kbd>Esc</kbd>/<kbd>P</kbd> Resume</div>
         </div>
 
-        <div class="modal-actions">
+        <div class="modal-actions stacked">
           <button id="btn-resume" class="btn-primary">RESUME</button>
-          <button id="btn-pause-restart" class="btn-secondary">RESTART RUN</button>
+          <div class="modal-actions-row">
+            <button id="btn-pause-restart" class="btn-secondary">RESTART RUN</button>
+            <button id="btn-pause-menu" class="btn-secondary">MAIN MENU</button>
+          </div>
         </div>
       </div>
     </div>
@@ -140,13 +161,18 @@
     <!-- Game Over Overlay -->
     <div id="gameover-overlay" class="modal-overlay hidden">
       <div class="modal-card">
-        <div class="modal-kicker danger">OVERRUN</div>
+        <div id="gameover-map-name" class="modal-kicker danger">SECTOR 9 FACILITY · OVERRUN</div>
         <h2 class="game-title danger">GAME OVER</h2>
-        <div id="gameover-rounds" class="gameover-headline">SURVIVED TO ROUND 1</div>
+        <div class="gameover-headline-row">
+          <div id="gameover-rounds" class="gameover-headline">SURVIVED TO ROUND 1</div>
+          <span id="badge-new-round" class="new-record-badge hidden">NEW RECORD</span>
+        </div>
 
         <div class="stats-grid">
           <div class="stat-tile">
-            <div class="stat-tile-label">TOTAL KILLS</div>
+            <div class="stat-tile-label">
+              TOTAL KILLS <span id="badge-new-kills" class="new-record-pill hidden">NEW</span>
+            </div>
             <div id="stat-kills" class="stat-tile-value">0</div>
           </div>
           <div class="stat-tile">
@@ -162,7 +188,9 @@
             <div id="stat-accuracy" class="stat-tile-value">0%</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-tile-label">POINTS EARNED</div>
+            <div class="stat-tile-label">
+              POINTS EARNED <span id="badge-new-points" class="new-record-pill hidden">NEW</span>
+            </div>
             <div id="stat-points" class="stat-tile-value gold">0</div>
           </div>
           <div class="stat-tile">
@@ -171,7 +199,10 @@
           </div>
         </div>
 
-        <button id="btn-restart" class="btn-primary">PLAY AGAIN</button>
+        <div class="modal-actions">
+          <button id="btn-restart" class="btn-primary">PLAY AGAIN</button>
+          <button id="btn-gameover-menu" class="btn-secondary">MAIN MENU</button>
+        </div>
       </div>
     </div>
 

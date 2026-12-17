@@ -4,11 +4,14 @@ import type {
   DoorBarrier,
   MapDefinition,
   MapLight,
+  MapProp,
+  MapTheme,
   MysteryBoxState,
   PerkMachineStation,
   PowerSwitchStation,
   UpgradeStationState,
   WallBuyStation,
+  ZoneDefinition,
   ZoneId,
 } from '../types/map.ts';
 import { TileType } from '../types/map.ts';
@@ -25,29 +28,19 @@ function charToTile(ch: string): TileType {
       return TileType.WINDOW;
     case 'e':
       return TileType.EXTERIOR_GROUND;
+    case '_':
+      return TileType.LOW_COVER;
     default:
       return TileType.VOID;
-  }
-}
-
-function charToZone(ch: string): ZoneId | null {
-  switch (ch) {
-    case 'S':
-      return 'spawn';
-    case 'H':
-      return 'hallway';
-    case 'P':
-      return 'power_room';
-    case 'C':
-      return 'courtyard';
-    default:
-      return null;
   }
 }
 
 export class TileMap {
   readonly id: string;
   readonly name: string;
+  readonly theme: MapTheme;
+  readonly startingZoneId: ZoneId;
+  readonly powerRoomLabel: string;
   readonly tileSize: number;
   readonly width: number;
   readonly height: number;
@@ -55,6 +48,8 @@ export class TileMap {
   readonly pixelHeight: number;
   readonly tiles: Uint8Array;
   readonly zones: Array<ZoneId | null>;
+  readonly zoneDefs: Map<ZoneId, ZoneDefinition>;
+  readonly props: MapProp[];
   readonly playerSpawnX: number;
   readonly playerSpawnY: number;
 
@@ -71,11 +66,23 @@ export class TileMap {
   constructor(def: MapDefinition) {
     this.id = def.id;
     this.name = def.name;
+    this.theme = def.theme;
+    this.startingZoneId = def.startingZoneId;
+    this.powerRoomLabel = def.powerRoomLabel;
     this.tileSize = def.tileSize;
     this.height = def.asciiGrid.length;
     this.width = def.asciiGrid[0].length;
     this.pixelWidth = this.width * this.tileSize;
     this.pixelHeight = this.height * this.tileSize;
+
+    this.zoneDefs = new Map();
+    const charToZoneId = new Map<string, ZoneId>();
+    for (const zDef of def.zones) {
+      this.zoneDefs.set(zDef.id, zDef);
+      charToZoneId.set(zDef.char, zDef.id);
+    }
+
+    this.props = (def.props ?? []).map((p) => ({ ...p }));
 
     this.tiles = new Uint8Array(this.width * this.height);
     this.zones = new Array<ZoneId | null>(this.width * this.height);
@@ -86,7 +93,8 @@ export class TileMap {
       for (let x = 0; x < this.width; x++) {
         const idx = y * this.width + x;
         this.tiles[idx] = charToTile(row[x] ?? ' ');
-        this.zones[idx] = charToZone(zRow?.[x] ?? '.');
+        const zCh = zRow?.[x] ?? '.';
+        this.zones[idx] = charToZoneId.get(zCh) ?? null;
       }
     }
 
@@ -213,6 +221,15 @@ export class TileMap {
     return this.zones[ty * this.width + tx];
   }
 
+  getZoneDefinition(zoneId: ZoneId): ZoneDefinition | undefined {
+    return this.zoneDefs.get(zoneId);
+  }
+
+  getZoneLabel(zoneId: ZoneId | null): string {
+    if (!zoneId) return this.name.toUpperCase();
+    return this.zoneDefs.get(zoneId)?.label ?? zoneId.toUpperCase();
+  }
+
   worldToTile(wx: number, wy: number): { tx: number; ty: number } {
     return {
       tx: Math.floor(wx / this.tileSize),
@@ -243,7 +260,7 @@ export class TileMap {
 
   isSolidForBullet(tx: number, ty: number): boolean {
     const t = this.getTile(tx, ty);
-    // Bullets can shoot THROUGH windows to hit zombies tearing barricades!
+    // Bullets shoot through barricaded windows AND over waist-high LOW_COVER desks/tables
     return t === TileType.WALL || t === TileType.DOOR_CLOSED || t === TileType.VOID;
   }
 
@@ -269,7 +286,13 @@ export class TileMap {
       const tx = Math.floor(px / this.tileSize);
       const ty = Math.floor(py / this.tileSize);
       const t = this.getTile(tx, ty);
-      if (t === TileType.WALL || t === TileType.DOOR_CLOSED || t === TileType.VOID) {
+      // LOW_COVER blocks walking LOS so zombies smoothly route around desks/tables
+      if (
+        t === TileType.WALL ||
+        t === TileType.DOOR_CLOSED ||
+        t === TileType.VOID ||
+        t === TileType.LOW_COVER
+      ) {
         return false;
       }
       if (blockWindows && (t === TileType.WINDOW || t === TileType.EXTERIOR_GROUND)) {

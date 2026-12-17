@@ -57,7 +57,7 @@ export class CanvasRenderer {
   }
 
   resetForWorld(world: GameWorld): void {
-    this.decals.clear();
+    this.decals.resize(world.map.pixelWidth, world.map.pixelHeight);
     this.effects.reset();
     this.mapRenderer.bakeStaticMap(world.map);
     this.camera.snapTo(
@@ -192,6 +192,13 @@ export class CanvasRenderer {
     this.effects.renderWorldOverlays(ctx, state);
 
     ctx.restore();
+
+    // Screen-space subtle overhead fluorescent surge flash when Power Switch is flipped
+    if (state.powerFlickerTimer > 0.35) {
+      const surge = Math.abs(Math.sin(state.powerFlickerTimer * 28)) * 0.14;
+      ctx.fillStyle = `rgba(215, 240, 255, ${surge.toFixed(3)})`;
+      ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+    }
 
     // Screen-space Nuke white flash
     if (state.nukeFlashTimer > 0) {

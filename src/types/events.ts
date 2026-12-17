@@ -1,4 +1,5 @@
 import type { PerkId, PowerUpType, ZoneId } from './map.ts';
+import type { LightingMode } from './state.ts';
 import type { WeaponClass } from './weapons.ts';
 
 export type GameEvent =
@@ -36,6 +37,8 @@ export type GameEvent =
   | { type: 'plank_repaired'; x: number; y: number; earnedPoints: boolean }
   | { type: 'door_opened'; x: number; y: number; label: string; zones: [ZoneId, ZoneId] }
   | { type: 'power_switched_on'; x: number; y: number }
+  | { type: 'lighting_toggled'; mode: LightingMode }
+  | { type: 'lighting_locked' }
   | { type: 'perk_purchased'; perkId: PerkId; x: number; y: number }
   | { type: 'mystery_box_rolled'; x: number; y: number }
   | { type: 'mystery_box_claimed'; x: number; y: number; weaponName: string }

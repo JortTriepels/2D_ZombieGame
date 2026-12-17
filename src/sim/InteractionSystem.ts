@@ -133,8 +133,8 @@ export function updateInteractionSystem(
         distance: d,
         prompt: {
           kind: 'power_switch',
-          text: 'Press [E] to activate FACILITY POWER',
-          subtext: 'Powers Perk Machines & Upgrade Station',
+          text: 'Press [E] to activate MAIN POWER',
+          subtext: 'Unlocks Full Lighting, Perks & Upgrade Station',
           worldX: ps.x,
           worldY: ps.y - 20,
           canAfford: true,
@@ -142,7 +142,15 @@ export function updateInteractionSystem(
         },
         onPress: () => {
           world.state.powerOn = true;
-          world.setAnnouncement('POWER RESTORED', 'PERKS & UPGRADE STATION ONLINE', '#54a0ff', 3.2);
+          world.state.lightingUnlocked = true;
+          world.state.lightingMode = 'full';
+          world.state.powerFlickerTimer = 1.05;
+          world.setAnnouncement(
+            'POWER RESTORED',
+            'FULL LIGHTING UNLOCKED — PRESS [L] TO TOGGLE',
+            '#7dffab',
+            3.6
+          );
           world.events.emit({ type: 'power_switched_on', x: ps.x, y: ps.y });
         },
       });
@@ -294,7 +302,7 @@ export function updateInteractionSystem(
 
       if (powerMissing) {
         text = `${perk.name} (NO POWER)`;
-        subtext = 'Activate Power Switch in Power Room first';
+        subtext = `Activate Power Switch in ${world.map.powerRoomLabel} first`;
         canAfford = false;
       } else if (alreadyOwned) {
         text = `${perk.name} Active`;
@@ -344,7 +352,7 @@ export function updateInteractionSystem(
         prompt: {
           kind: 'upgrade_station',
           text: 'UPGRADE STATION (NO POWER)',
-          subtext: 'Activate Power Switch in Power Room first',
+          subtext: `Activate Power Switch in ${world.map.powerRoomLabel} first`,
           worldX: us.x,
           worldY: us.y - 26,
           canAfford: false,

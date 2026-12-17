@@ -2,7 +2,8 @@ import { MAX_DECALS } from '../config/constants.ts';
 
 /**
  * Offscreen persistent decal buffer for blood splatters, blast scorch marks,
- * and spent brass shell casings. Drawn in O(1) per frame.
+ * and spent brass shell casings. Drawn in O(1) per frame and resizes cleanly
+ * when switching between maps of different dimensions.
  */
 export class DecalLayer {
   private canvas: HTMLCanvasElement;
@@ -18,6 +19,14 @@ export class DecalLayer {
     this.ctx = ctx;
   }
 
+  resize(width: number, height: number): void {
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    this.clear();
+  }
+
   clear(): void {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.decalCount = 0;
@@ -26,7 +35,6 @@ export class DecalLayer {
   private fadeOldIfNeeded(): void {
     this.decalCount++;
     if (this.decalCount > MAX_DECALS) {
-      // Gently fade older decals so memory/visual clutter stays capped forever
       this.ctx.save();
       this.ctx.globalCompositeOperation = 'destination-out';
       this.ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';

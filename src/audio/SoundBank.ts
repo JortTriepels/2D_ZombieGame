@@ -63,6 +63,12 @@ export class SoundBank {
       case 'power_switched_on':
         this.playPowerOn();
         break;
+      case 'lighting_toggled':
+        this.playClick(ev.mode === 'full' ? 1180 : 620, 0.055, 0.18);
+        break;
+      case 'lighting_locked':
+        this.playClick(240, 0.06, 0.14);
+        break;
       case 'perk_purchased':
         this.playPerkJingle();
         break;
@@ -355,17 +361,28 @@ export class SoundBank {
     const master = this.audio.getMaster();
     if (!ctx || !master) return;
     const now = ctx.currentTime;
+
+    // Mechanical heavy breaker clunk
+    this.playTone(ctx, master, 130, now, 0.09, 0.34, 'square');
+    this.playTone(ctx, master, 75, now + 0.03, 0.12, 0.32, 'triangle');
+
+    // Rising electrical generator + fluorescent ballast hum
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(55, now);
-    osc.frequency.exponentialRampToValueAtTime(220, now + 0.75);
-    gain.gain.setValueAtTime(0.25, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    osc.frequency.setValueAtTime(55, now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.85);
+    gain.gain.setValueAtTime(0.001, now + 0.06);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
     osc.connect(gain);
     gain.connect(master);
-    osc.start(now);
-    osc.stop(now + 0.92);
+    osc.start(now + 0.06);
+    osc.stop(now + 1.08);
+
+    // Brief fluorescent startup crackle chimes
+    this.playTone(ctx, master, 880, now + 0.38, 0.07, 0.1, 'sine');
+    this.playTone(ctx, master, 1320, now + 0.62, 0.14, 0.12, 'sine');
   }
 
   private playMysteryBoxJingle(): void {

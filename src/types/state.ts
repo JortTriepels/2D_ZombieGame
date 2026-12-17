@@ -2,6 +2,7 @@ import type { Player, PowerUpDrop, Zombie } from './entities.ts';
 import type { ZoneId } from './map.ts';
 
 export type GameStatus = 'menu' | 'playing' | 'paused' | 'gameover';
+export type LightingMode = 'current' | 'full';
 
 export interface InteractPrompt {
   kind:
@@ -47,6 +48,9 @@ export interface GameState {
   tick: number;
   elapsedSeconds: number;
   powerOn: boolean;
+  lightingUnlocked: boolean;
+  lightingMode: LightingMode;
+  powerFlickerTimer: number;
   unlockedZones: Set<ZoneId>;
   points: number;
   roundRepairPointsEarned: number;
@@ -62,6 +66,12 @@ export interface GameState {
   announcement: {
     text: string;
     subtext: string;
+    color: string;
+    timer: number;
+    duration: number;
+  } | null;
+  toast: {
+    text: string;
     color: string;
     timer: number;
     duration: number;

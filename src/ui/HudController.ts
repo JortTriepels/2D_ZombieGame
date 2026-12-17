@@ -1,36 +1,42 @@
+import { MAP_REGISTRY, getMapById } from '../config/maps/index.ts';
 import { PERKS } from '../config/perks.ts';
 import { POWERUPS } from '../config/powerups.ts';
 import { getWeaponDisplayName, getWeaponStats } from '../config/weapons.ts';
+import { renderMapThumbnail } from '../render/MapThumbnailRenderer.ts';
 import type { GameWorld } from '../sim/GameWorld.ts';
-import type { ZoneId } from '../types/map.ts';
-
-const ZONE_LABELS: Record<ZoneId, string> = {
-  spawn: 'SPAWN LOBBY',
-  hallway: 'WEST HALLWAY',
-  power_room: 'GENERATOR BAY',
-  courtyard: 'COURTYARD',
-};
+import type { HighScoreStore, RecordUpdateResult } from '../storage/HighScoreStore.ts';
 
 export interface HudActions {
+  onSelectMap: (mapId: string) => void;
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onReturnToMenu: () => void;
+  onToggleLighting: () => void;
   onVolumeChange: (vol: number) => void;
   onToggleMute: () => boolean;
 }
 
 export class HudController {
+  private highScores: HighScoreStore;
+  private selectedMapId: string;
+
   private hudEl = document.getElementById('hud')!;
   private vignetteEl = document.getElementById('damage-vignette')!;
   private menuEl = document.getElementById('menu-overlay')!;
   private pauseEl = document.getElementById('pause-overlay')!;
   private gameOverEl = document.getElementById('gameover-overlay')!;
 
+  private mapCardsGridEl = document.getElementById('map-cards-grid')!;
+  private startBtnEl = document.getElementById('btn-start')!;
+
   private zoneEl = document.getElementById('hud-zone')!;
   private powerEl = document.getElementById('hud-power')!;
+  private lightingEl = document.getElementById('hud-lighting')!;
   private powerUpsEl = document.getElementById('hud-powerups')!;
   private zombiesLeftEl = document.getElementById('hud-zombies-left')!;
   private fpsEl = document.getElementById('hud-fps')!;
+  private toastEl = document.getElementById('hud-toast')!;
 
   private announcementEl = document.getElementById('hud-announcement')!;
   private announcementTitleEl = document.getElementById('announcement-title')!;
@@ -51,7 +57,15 @@ export class HudController {
   private ammoMagEl = document.getElementById('hud-ammo-mag')!;
   private ammoReserveEl = document.getElementById('hud-ammo-reserve')!;
 
+  private pauseLightingLabelEl = document.getElementById('pause-lighting-label')!;
+  private pauseLightingHintEl = document.getElementById('pause-lighting-hint')!;
+  private pauseLightingBtnEl = document.getElementById('btn-pause-lighting') as HTMLButtonElement;
+
+  private gameOverMapNameEl = document.getElementById('gameover-map-name')!;
   private gameOverRoundsEl = document.getElementById('gameover-rounds')!;
+  private badgeNewRoundEl = document.getElementById('badge-new-round')!;
+  private badgeNewKillsEl = document.getElementById('badge-new-kills')!;
+  private badgeNewPointsEl = document.getElementById('badge-new-points')!;
   private statKillsEl = document.getElementById('stat-kills')!;
   private statCritsEl = document.getElementById('stat-crits')!;
   private statMeleeEl = document.getElementById('stat-melee')!;
@@ -59,15 +73,25 @@ export class HudController {
   private statPointsEl = document.getElementById('stat-points')!;
   private statTimeEl = document.getElementById('stat-time')!;
 
+  private mapCardEls = new Map<string, HTMLElement>();
+  private mapScoreEls = new Map<string, HTMLElement>();
+
   private lastStatus = '';
   private lastPerksKey = '';
   private lastPowerUpsKey = '';
+  private lastLightingKey = '';
 
-  constructor(actions: HudActions) {
-    document.getElementById('btn-start')!.addEventListener('click', actions.onStart);
+  constructor(highScores: HighScoreStore, initialMapId: string, actions: HudActions) {
+    this.highScores = highScores;
+    this.selectedMapId = initialMapId;
+
+    this.startBtnEl.addEventListener('click', actions.onStart);
     document.getElementById('btn-resume')!.addEventListener('click', actions.onResume);
     document.getElementById('btn-pause-restart')!.addEventListener('click', actions.onRestart);
+    document.getElementById('btn-pause-menu')!.addEventListener('click', actions.onReturnToMenu);
     document.getElementById('btn-restart')!.addEventListener('click', actions.onRestart);
+    document.getElementById('btn-gameover-menu')!.addEventListener('click', actions.onReturnToMenu);
+    this.pauseLightingBtnEl.addEventListener('click', actions.onToggleLighting);
 
     const slider = document.getElementById('volume-slider') as HTMLInputElement;
     slider.addEventListener('input', () => {
@@ -79,6 +103,131 @@ export class HudController {
       const muted = actions.onToggleMute();
       muteBtn.textContent = muted ? 'Unmute' : 'Mute';
     });
+
+    this.buildHomescreenMapCards(actions.onSelectMap);
+    this.setSelectedMap(initialMapId);
+  }
+
+  private buildHomescreenMapCards(onSelectMap: (mapId: string) => void): void {
+    this.mapCardsGridEl.innerHTML = '';
+    this.mapCardEls.clear();
+    this.mapScoreEls.clear();
+
+    for (const def of MAP_REGISTRY) {
+      const card = document.createElement('div');
+      card.className = 'map-card';
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'map-thumb-wrap';
+
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.className = 'map-thumb-canvas';
+      thumbCanvas.width = 300;
+      thumbCanvas.height = 170;
+      renderMapThumbnail(thumbCanvas, def);
+      thumbWrap.appendChild(thumbCanvas);
+
+      const tags = document.createElement('div');
+      tags.className = 'map-tags';
+      const sizeTag = document.createElement('span');
+      sizeTag.className = 'map-tag';
+      sizeTag.textContent = def.sizeTag;
+      const diffTag = document.createElement('span');
+      diffTag.className = 'map-tag accent';
+      diffTag.textContent = def.difficultyTag;
+      tags.appendChild(sizeTag);
+      tags.appendChild(diffTag);
+      thumbWrap.appendChild(tags);
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'map-card-title-row';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'map-card-name';
+      nameEl.textContent = def.name;
+      const subEl = document.createElement('div');
+      subEl.className = 'map-card-sub';
+      subEl.textContent = def.subtitle;
+      titleRow.appendChild(nameEl);
+      titleRow.appendChild(subEl);
+
+      const descEl = document.createElement('p');
+      descEl.className = 'map-card-desc';
+      descEl.textContent = def.description;
+
+      const scoreStrip = document.createElement('div');
+      scoreStrip.className = 'map-highscore-strip';
+
+      card.appendChild(thumbWrap);
+      card.appendChild(titleRow);
+      card.appendChild(descEl);
+      card.appendChild(scoreStrip);
+
+      const choose = (): void => {
+        this.setSelectedMap(def.id);
+        onSelectMap(def.id);
+      };
+      card.addEventListener('click', choose);
+      card.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          choose();
+        }
+      });
+
+      this.mapCardsGridEl.appendChild(card);
+      this.mapCardEls.set(def.id, card);
+      this.mapScoreEls.set(def.id, scoreStrip);
+    }
+
+    this.refreshHomescreenHighScores();
+  }
+
+  setSelectedMap(mapId: string): void {
+    this.selectedMapId = mapId;
+    for (const [id, el] of this.mapCardEls.entries()) {
+      el.classList.toggle('selected', id === mapId);
+    }
+    const mapDef = getMapById(mapId);
+    this.startBtnEl.textContent = `DEPLOY TO ${mapDef.name.toUpperCase()}`;
+  }
+
+  refreshHomescreenHighScores(): void {
+    for (const def of MAP_REGISTRY) {
+      const strip = this.mapScoreEls.get(def.id);
+      if (!strip) continue;
+      const record = this.highScores.get(def.id);
+      strip.innerHTML = '';
+
+      if (!record) {
+        const empty = document.createElement('span');
+        empty.className = 'hs-empty';
+        empty.textContent = 'No personal record yet — deploy to set a high score';
+        strip.appendChild(empty);
+        continue;
+      }
+
+      const items: Array<[string, string]> = [
+        ['BEST ROUND', `R${record.bestRound}`],
+        ['MOST KILLS', record.bestKills.toLocaleString()],
+        ['BEST POINTS', record.bestPoints.toLocaleString()],
+      ];
+
+      for (const [label, val] of items) {
+        const box = document.createElement('div');
+        box.className = 'hs-item';
+        const lEl = document.createElement('span');
+        lEl.className = 'hs-label';
+        lEl.textContent = label;
+        const vEl = document.createElement('span');
+        vEl.className = 'hs-val';
+        vEl.textContent = val;
+        box.appendChild(lEl);
+        box.appendChild(vEl);
+        strip.appendChild(box);
+      }
+    }
   }
 
   setFps(fps: number): void {
@@ -97,12 +246,31 @@ export class HudController {
       this.gameOverEl.classList.toggle('hidden', s.status !== 'gameover');
       this.hudEl.classList.toggle('hidden', s.status === 'menu');
 
-      if (s.status === 'gameover') {
-        this.populateGameOverStats(world);
+      if (s.status === 'menu') {
+        this.vignetteEl.style.opacity = '0';
+        this.toastEl.classList.add('hidden');
+        this.refreshHomescreenHighScores();
+      } else if (s.status === 'gameover') {
+        const result = this.highScores.recordRun(world.map.id, {
+          round: s.round.number,
+          kills: s.stats.kills,
+          points: s.stats.totalPointsEarned,
+        });
+        this.populateGameOverStats(world, result);
+        this.refreshHomescreenHighScores();
+      } else if (s.status === 'paused') {
+        this.syncLightingControls(world);
       }
     }
 
     if (s.status === 'menu') return;
+
+    // Sync lighting indicators & pause menu control whenever state changes
+    const lightingKey = `${s.powerOn}|${s.lightingUnlocked}|${s.lightingMode}|${world.map.powerRoomLabel}`;
+    if (lightingKey !== this.lastLightingKey) {
+      this.lastLightingKey = lightingKey;
+      this.syncLightingControls(world);
+    }
 
     // Low-health pulsing crimson vignette
     const hpRatio = s.player.hp / Math.max(1, s.player.maxHp);
@@ -116,12 +284,10 @@ export class HudController {
       this.vignetteEl.style.opacity = '0';
     }
 
-    // Current zone indicator
+    // Current zone indicator (data-driven from active map)
     const tile = world.map.worldToTile(s.player.x, s.player.y);
     const zone = world.map.getZoneAtTile(tile.tx, tile.ty);
-    if (zone) {
-      this.zoneEl.textContent = ZONE_LABELS[zone];
-    }
+    this.zoneEl.textContent = world.map.getZoneLabel(zone);
 
     // Power badge
     this.powerEl.textContent = s.powerOn ? 'POWER: ONLINE' : 'POWER: OFF';
@@ -154,15 +320,13 @@ export class HudController {
 
     this.weaponNameEl.textContent = getWeaponDisplayName(activeW).toUpperCase();
     this.weaponNameEl.classList.toggle('upgraded', activeW.upgraded);
-    this.weaponSecondaryEl.textContent = otherW
-      ? `[Q] ${getWeaponDisplayName(otherW)}`
-      : '';
+    this.weaponSecondaryEl.textContent = otherW ? `[Q] ${getWeaponDisplayName(otherW)}` : '';
 
     this.ammoMagEl.textContent = String(activeW.magAmmo);
     this.ammoMagEl.classList.toggle('low', activeW.magAmmo <= Math.ceil(stats.magSize * 0.25));
     this.ammoReserveEl.textContent = String(activeW.reserveAmmo);
 
-    // Perks list (only rebuild DOM when changed)
+    // Perks list
     const perksKey = Array.from(s.player.perks).sort().join(',');
     if (perksKey !== this.lastPerksKey) {
       this.lastPerksKey = perksKey;
@@ -206,6 +370,17 @@ export class HudController {
       }
     }
 
+    // HUD Toast notification
+    if (s.toast) {
+      this.toastEl.classList.remove('hidden');
+      this.toastEl.textContent = s.toast.text;
+      this.toastEl.style.color = s.toast.color;
+      this.toastEl.style.borderColor = s.toast.color;
+      this.toastEl.style.opacity = `${Math.min(1, s.toast.timer * 1.8).toFixed(2)}`;
+    } else {
+      this.toastEl.classList.add('hidden');
+    }
+
     // Center announcement banner
     if (s.announcement) {
       this.announcementEl.classList.remove('hidden');
@@ -230,21 +405,65 @@ export class HudController {
     }
   }
 
-  private populateGameOverStats(world: GameWorld): void {
+  private syncLightingControls(world: GameWorld): void {
+    const s = world.state;
+    const unlocked = s.lightingUnlocked && s.powerOn;
+
+    // Top-left HUD badge
+    this.lightingEl.classList.remove('lighting-locked', 'lighting-full', 'lighting-current');
+    if (!unlocked) {
+      this.lightingEl.textContent = 'LIGHT: DARK (LOCKED)';
+      this.lightingEl.classList.add('lighting-locked');
+    } else if (s.lightingMode === 'full') {
+      this.lightingEl.textContent = 'LIGHT: FULL [L]';
+      this.lightingEl.classList.add('lighting-full');
+    } else {
+      this.lightingEl.textContent = 'LIGHT: CURRENT [L]';
+      this.lightingEl.classList.add('lighting-current');
+    }
+
+    // Pause menu toggle panel
+    if (!unlocked) {
+      this.pauseLightingLabelEl.textContent = 'Lighting Mode: Current';
+      this.pauseLightingHintEl.textContent = `Turn on Power (${world.map.powerRoomLabel}) to unlock Full Lighting`;
+      this.pauseLightingBtnEl.textContent = 'Locked';
+      this.pauseLightingBtnEl.disabled = true;
+    } else if (s.lightingMode === 'full') {
+      this.pauseLightingLabelEl.textContent = 'Lighting Mode: Full Lighting';
+      this.pauseLightingHintEl.textContent = 'Entire map brightly lit · Press [L] in-game to switch';
+      this.pauseLightingBtnEl.textContent = 'Use Current';
+      this.pauseLightingBtnEl.disabled = false;
+    } else {
+      this.pauseLightingLabelEl.textContent = 'Lighting Mode: Current Lighting';
+      this.pauseLightingHintEl.textContent = 'Atmospheric dark/flashlight · Press [L] in-game to switch';
+      this.pauseLightingBtnEl.textContent = 'Use Full';
+      this.pauseLightingBtnEl.disabled = false;
+    }
+  }
+
+  private populateGameOverStats(world: GameWorld, result: RecordUpdateResult): void {
     const s = world.state;
     const acc =
-      s.stats.shotsFired > 0
-        ? Math.round((s.stats.shotsHit / s.stats.shotsFired) * 100)
-        : 0;
+      s.stats.shotsFired > 0 ? Math.round((s.stats.shotsHit / s.stats.shotsFired) * 100) : 0;
     const mins = Math.floor(s.elapsedSeconds / 60);
     const secs = Math.floor(s.elapsedSeconds % 60);
 
+    this.gameOverMapNameEl.textContent = `${world.map.name.toUpperCase()} · OVERRUN`;
     this.gameOverRoundsEl.textContent = `SURVIVED TO ROUND ${s.round.number}`;
+
+    this.badgeNewRoundEl.classList.toggle('hidden', !result.isNewBestRound);
+    this.badgeNewKillsEl.classList.toggle('hidden', !result.isNewBestKills);
+    this.badgeNewPointsEl.classList.toggle('hidden', !result.isNewBestPoints);
+
     this.statKillsEl.textContent = String(s.stats.kills);
     this.statCritsEl.textContent = String(s.stats.critKills);
     this.statMeleeEl.textContent = String(s.stats.meleeKills);
     this.statAccuracyEl.textContent = `${acc}%`;
     this.statPointsEl.textContent = s.stats.totalPointsEarned.toLocaleString();
     this.statTimeEl.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  getSelectedMapId(): string {
+    return this.selectedMapId;
   }
 }

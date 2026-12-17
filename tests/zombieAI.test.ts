@@ -21,6 +21,7 @@ function idleInput(world: GameWorld): InputSnapshot {
     interactHeld: false,
     interactJustPressed: false,
     pauseJustPressed: false,
+    toggleLightingJustPressed: false,
   };
 }
 

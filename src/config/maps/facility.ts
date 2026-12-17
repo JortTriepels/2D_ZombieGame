@@ -2,50 +2,42 @@ import { TILE_SIZE } from '../constants.ts';
 import type { MapDefinition } from '../../types/map.ts';
 
 // 44 cols (x: 0..43) x 32 rows (y: 0..31)
-// Legend:
-//   'e' = EXTERIOR_GROUND
-//   '#' = WALL
-//   '.' = FLOOR
-//   'W' = WINDOW
-//   'D' = DOOR_CLOSED
 const ASCII_GRID: string[] = [
   //01234567890123456789012345678901234567890123
   'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', // 0
   'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', // 1
   'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', // 2
-  'eee#########W##############W#######W#####eee', // 3  North outer wall: W at x=12, 27, 35
+  'eee#########W##############W#######W#####eee', // 3
   'eee#.................#..................#eee', // 4
   'eee#.................#..................#eee', // 5
-  'eee#....##.....##....#....###....###....#eee', // 6  Hallway & Power pillars
-  'eeeW....##.....##....#....###....###....#eee', // 7  W at (3,7)
+  'eee#....##.....##....#....###....###....#eee', // 6
+  'eeeW....##.....##....#....###....###....#eee', // 7
   'eee#.................#..................#eee', // 8
-  'eee#.................D..................#eee', // 9  Door Hall->Power at (21,9)
-  'eee#......#####......D..................Weee', // 10 Door Hall->Power at (21,10), W at (40,10)
+  'eee#.................D..................#eee', // 9
+  'eee#......#####......D..................Weee', // 10
   'eee#.................#....###....###....#eee', // 11
-  'eeeW.................#....###....###....#eee', // 12 W at (3,12)
+  'eeeW.................#....###....###....#eee', // 12
   'eee#.................#..................#eee', // 13
   'eee#.................#..................#eee', // 14
   'eee#.................#..................#eee', // 15
-  'eee#########DD#################DD########eee', // 16 Mid horizontal wall: Doors (11,16)(12,16) & (30,16)(31,16)
+  'eee#########DD#################DD########eee', // 16
   'eee#.................#..................#eee', // 17
   'eee#.................#..................#eee', // 18
   'eee#.................#..................#eee', // 19
-  'eee#....##.....##....#......######......Weee', // 20 Spawn pillars, Courtyard center island, W at (40,20)
-  'eee#....##.....##....D......######......#eee', // 21 Door Spawn->Court at (21,21)
-  'eeeW.................D......######......#eee', // 22 W at (3,22), Door Spawn->Court at (21,22)
+  'eee#....##.....##....#......######......Weee', // 20
+  'eee#....##.....##....D......######......#eee', // 21
+  'eeeW.................D......######......#eee', // 22
   'eee#.................#..................#eee', // 23
   'eee#.................#..................#eee', // 24
-  'eee#.................#..................Weee', // 25 W at (40,25)
+  'eee#.................#..................Weee', // 25
   'eee#.................#..................#eee', // 26
   'eee#.................#..................#eee', // 27
-  'eee#####W#######W##############W#########eee', // 28 South outer wall: W at x=8, 16, 31
+  'eee#####W#######W##############W#########eee', // 28
   'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', // 29
   'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', // 30
   'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', // 31
 ];
 
-// Zone lookup grid (same dimensions):
-// 'S' = spawn, 'H' = hallway, 'P' = power_room, 'C' = courtyard, '.' = exterior/shared
 const ZONE_GRID: string[] = Array.from({ length: 32 }, (_, y) => {
   let row = '';
   for (let x = 0; x < 44; x++) {
@@ -71,7 +63,50 @@ function tileCenter(tx: number, ty: number): { x: number; y: number } {
 export const FACILITY_MAP: MapDefinition = {
   id: 'facility',
   name: 'Sector 9 Facility',
+  subtitle: 'UNDERGROUND CONTAINMENT BUNKER',
+  description:
+    'A balanced 4-room industrial loop with concrete cover, tight generator lanes, and a wide courtyard kiting ring.',
+  sizeTag: 'MEDIUM · 4 ZONES',
+  difficultyTag: 'CLASSIC',
+  theme: 'facility',
+  accentColor: '#e63946',
+  startingZoneId: 'spawn',
+  powerRoomLabel: 'Power Room',
   tileSize: TILE_SIZE,
+  zones: [
+    {
+      id: 'spawn',
+      char: 'S',
+      label: 'SPAWN LOBBY',
+      floorRgb: [54, 52, 48],
+      pattern: 'concrete',
+      stencil: { tx: 12, ty: 24.5 },
+    },
+    {
+      id: 'hallway',
+      char: 'H',
+      label: 'WEST HALLWAY',
+      floorRgb: [44, 51, 56],
+      pattern: 'concrete',
+      stencil: { tx: 12, ty: 13.5 },
+    },
+    {
+      id: 'power_room',
+      char: 'P',
+      label: 'GENERATOR BAY',
+      floorRgb: [45, 48, 54],
+      pattern: 'grate',
+      stencil: { tx: 31, ty: 13.5 },
+    },
+    {
+      id: 'courtyard',
+      char: 'C',
+      label: 'COURTYARD',
+      floorRgb: [42, 46, 44],
+      pattern: 'concrete',
+      stencil: { tx: 31, ty: 24.5 },
+    },
+  ],
   asciiGrid: ASCII_GRID,
   zoneGrid: ZONE_GRID,
   playerSpawn: { tx: 12, ty: 22 },
@@ -385,7 +420,6 @@ export const FACILITY_MAP: MapDefinition = {
     zoneId: 'courtyard',
   },
   lights: [
-    // Spawn Lobby
     {
       ...tileCenter(12, 22),
       radius: 280,
@@ -402,7 +436,6 @@ export const FACILITY_MAP: MapDefinition = {
       intensityOff: 0.35,
       intensityOn: 0.72,
     },
-    // Hallway
     {
       ...tileCenter(12, 10),
       radius: 260,
@@ -411,7 +444,6 @@ export const FACILITY_MAP: MapDefinition = {
       intensityOff: 0.32,
       intensityOn: 0.8,
     },
-    // Power Room
     {
       ...tileCenter(31, 9),
       radius: 310,
@@ -420,7 +452,6 @@ export const FACILITY_MAP: MapDefinition = {
       intensityOff: 0.42,
       intensityOn: 0.9,
     },
-    // Courtyard
     {
       ...tileCenter(30, 22),
       radius: 340,

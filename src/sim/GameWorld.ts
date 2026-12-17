@@ -19,7 +19,7 @@ import { SpatialHash } from '../map/SpatialHash.ts';
 import { TileMap } from '../map/TileMap.ts';
 import type { Projectile, Zombie } from '../types/entities.ts';
 import type { MapDefinition } from '../types/map.ts';
-import type { GameState } from '../types/state.ts';
+import type { GameState, LightingMode } from '../types/state.ts';
 import { updateCombatSystem } from './CombatSystem.ts';
 import { updateInteractionSystem } from './InteractionSystem.ts';
 import { updatePlayerSystem } from './PlayerSystem.ts';
@@ -29,7 +29,7 @@ import { updateWeaponSystem } from './WeaponSystem.ts';
 import { updateZombieAISystem } from './ZombieAISystem.ts';
 
 export class GameWorld {
-  readonly mapDef: MapDefinition;
+  mapDef: MapDefinition;
   map: TileMap;
   flowField: FlowField;
   zombieHash: SpatialHash<Zombie>;
@@ -112,7 +112,10 @@ export class GameWorld {
       tick: 0,
       elapsedSeconds: 0,
       powerOn: false,
-      unlockedZones: new Set(['spawn']),
+      lightingUnlocked: false,
+      lightingMode: 'current',
+      powerFlickerTimer: 0,
+      unlockedZones: new Set([this.map.startingZoneId]),
       points: STARTING_POINTS,
       roundRepairPointsEarned: 0,
       round: {
@@ -135,11 +138,12 @@ export class GameWorld {
       hitMarkerKill: false,
       announcement: {
         text: 'ROUND 1',
-        subtext: 'SURVIVE THE HORDE',
+        subtext: this.map.name.toUpperCase(),
         color: '#ff4757',
-        timer: 2.2,
-        duration: 2.2,
+        timer: 2.4,
+        duration: 2.4,
       },
+      toast: null,
       stats: {
         kills: 0,
         critKills: 0,
@@ -184,6 +188,11 @@ export class GameWorld {
     };
   }
 
+  loadMap(mapDef: MapDefinition, startImmediately = true): void {
+    this.mapDef = mapDef;
+    this.reset(startImmediately);
+  }
+
   reset(startImmediately = true): void {
     this.map = new TileMap(this.mapDef);
     this.flowField = new FlowField(this.map.width, this.map.height);
@@ -200,6 +209,33 @@ export class GameWorld {
     if (startImmediately) {
       this.events.emit({ type: 'round_started', round: 1 });
     }
+  }
+
+  toggleLightingMode(): boolean {
+    if (!this.state.lightingUnlocked || !this.state.powerOn) {
+      this.setToast(
+        `Power required (${this.map.powerRoomLabel}) to unlock Full Lighting`,
+        '#ff7a7a',
+        2.2
+      );
+      this.events.emit({ type: 'lighting_locked' });
+      return false;
+    }
+
+    const nextMode: LightingMode = this.state.lightingMode === 'full' ? 'current' : 'full';
+    this.state.lightingMode = nextMode;
+    this.state.powerFlickerTimer = 0;
+    this.setToast(
+      nextMode === 'full' ? 'Lighting Mode: FULL LIGHTING' : 'Lighting Mode: CURRENT (FLASHLIGHT)',
+      nextMode === 'full' ? '#7dffab' : '#ffd32a',
+      2.0
+    );
+    this.events.emit({ type: 'lighting_toggled', mode: nextMode });
+    return true;
+  }
+
+  setToast(text: string, color: string, duration = 2.0): void {
+    this.state.toast = { text, color, timer: duration, duration };
   }
 
   awardPoints(baseAmount: number, worldX: number, worldY: number, isCrit = false): number {
@@ -258,11 +294,19 @@ export class GameWorld {
 
     if (this.state.status !== 'playing') return;
 
+    // Handle lighting toggle hotkey [L]
+    if (input.toggleLightingJustPressed) {
+      this.toggleLightingMode();
+    }
+
     this.state.tick++;
     this.state.elapsedSeconds += dt;
 
     if (this.state.nukeFlashTimer > 0) {
       this.state.nukeFlashTimer = Math.max(0, this.state.nukeFlashTimer - dt);
+    }
+    if (this.state.powerFlickerTimer > 0) {
+      this.state.powerFlickerTimer = Math.max(0, this.state.powerFlickerTimer - dt);
     }
     if (this.state.hitMarkerTimer > 0) {
       this.state.hitMarkerTimer = Math.max(0, this.state.hitMarkerTimer - dt);
@@ -271,6 +315,12 @@ export class GameWorld {
       this.state.announcement.timer -= dt;
       if (this.state.announcement.timer <= 0) {
         this.state.announcement = null;
+      }
+    }
+    if (this.state.toast) {
+      this.state.toast.timer -= dt;
+      if (this.state.toast.timer <= 0) {
+        this.state.toast = null;
       }
     }
 

@@ -14,6 +14,7 @@ export interface InputSnapshot {
   interactHeld: boolean;
   interactJustPressed: boolean;
   pauseJustPressed: boolean;
+  toggleLightingJustPressed: boolean;
 }
 
 export class InputManager {
@@ -25,6 +26,7 @@ export class InputManager {
   private meleeQueued = false;
   private interactQueued = false;
   private pauseQueued = false;
+  private toggleLightingQueued = false;
 
   mouseScreenX = 0;
   mouseScreenY = 0;
@@ -71,6 +73,7 @@ export class InputManager {
       if (code === 'KeyV') this.meleeQueued = true;
       if (code === 'KeyE' || code === 'KeyF') this.interactQueued = true;
       if (code === 'Escape' || code === 'KeyP') this.pauseQueued = true;
+      if (code === 'KeyL') this.toggleLightingQueued = true;
     }
 
     if (
@@ -89,8 +92,7 @@ export class InputManager {
   };
 
   private onBlur = (): void => {
-    this.keysDown.clear();
-    this.fireHeld = false;
+    this.resetAllInputs();
   };
 
   private onMouseMove = (e: MouseEvent): void => {
@@ -153,15 +155,10 @@ export class InputManager {
       interactHeld: this.keysDown.has('KeyE') || this.keysDown.has('KeyF'),
       interactJustPressed: this.interactQueued,
       pauseJustPressed: this.pauseQueued,
+      toggleLightingJustPressed: this.toggleLightingQueued,
     };
 
-    this.fireQueued = false;
-    this.reloadQueued = false;
-    this.swapQueued = false;
-    this.meleeQueued = false;
-    this.interactQueued = false;
-    this.pauseQueued = false;
-
+    this.clearQueued();
     return snap;
   }
 
@@ -172,5 +169,12 @@ export class InputManager {
     this.meleeQueued = false;
     this.interactQueued = false;
     this.pauseQueued = false;
+    this.toggleLightingQueued = false;
+  }
+
+  resetAllInputs(): void {
+    this.keysDown.clear();
+    this.fireHeld = false;
+    this.clearQueued();
   }
 }

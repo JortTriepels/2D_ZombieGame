@@ -8,8 +8,11 @@ import type { MuzzleFlash } from './EffectsRenderer.ts';
 
 /**
  * Dynamic 2D lighting overlay rendered at half-resolution for fast 60 FPS compositing.
- * Combines ambient darkness, room ceiling lights (responding to Power Switch),
- * directional player flashlight cone, machine glows, and muzzle/plasma flashes.
+ * Supports:
+ *  - Locked pre-power Current Lighting (darkness + directional flashlight cone)
+ *  - Brief electrical power-on surge flicker animation
+ *  - Post-power Full Lighting (skips darkness mask completely for crisp full-map visibility & max FPS)
+ *  - Post-power Current Lighting toggle (restores moody darkness + flashlight challenge)
  */
 export class LightingRenderer {
   private lightCanvas: HTMLCanvasElement;
@@ -44,112 +47,153 @@ export class LightingRenderer {
     viewH: number,
     alpha: number
   ): void {
-    this.resize(viewW, viewH);
-    const lctx = this.lctx;
-    const lw = this.lightCanvas.width;
-    const lh = this.lightCanvas.height;
-
     const powerOn = state.powerOn;
-    const time = state.elapsedSeconds;
+    const isFullLighting = powerOn && state.lightingMode === 'full';
+    const flickerTimer = state.powerFlickerTimer;
 
-    lctx.save();
-    lctx.globalCompositeOperation = 'source-over';
-    // Base darkness layer (dimmer emergency ambiance before power is restored)
-    lctx.fillStyle = powerOn ? 'rgba(8, 12, 20, 0.44)' : 'rgba(6, 9, 15, 0.76)';
-    lctx.fillRect(0, 0, lw, lh);
-
-    // Cut out light sources
-    lctx.scale(this.scale, this.scale);
-    lctx.translate(-camLeft, -camTop);
-    lctx.globalCompositeOperation = 'destination-out';
+    // Determine ambient darkness alpha:
+    //  - Full Lighting (settled): 0 (skip darkness mask pass entirely!)
+    //  - Power-on flicker surge: rapid ballast stutter fading to 0
+    //  - Current Lighting: 0.76 pre-power, 0.72 post-power (preserves moody flashlight atmosphere)
+    let darknessAlpha = 0;
+    if (isFullLighting) {
+      if (flickerTimer > 0) {
+        const progress = 1 - flickerTimer / 1.05;
+        if (progress < 0.62) {
+          // Rapid fluorescent starter stutter
+          const pulse = Math.sin(progress * 44) > 0 ? 0.14 : 0.64;
+          darknessAlpha = pulse * (1 - progress * 0.45);
+        } else {
+          // Smooth final fade into bright full lighting
+          const tail = (progress - 0.62) / 0.38;
+          darknessAlpha = 0.25 * (1 - tail);
+        }
+      } else {
+        darknessAlpha = 0;
+      }
+    } else {
+      darknessAlpha = powerOn ? 0.72 : 0.76;
+    }
 
     const px = lerp(state.player.prevX, state.player.x, alpha);
     const py = lerp(state.player.prevY, state.player.y, alpha);
     const pAng = lerpAngle(state.player.prevAngle, state.player.angle, alpha);
 
-    // 1. Player personal awareness halo (so zombies behind you are still visible)
-    this.cutRadialLight(lctx, px, py, 135, 0.92);
+    // Darkness & flashlight cutout pass (skipped in settled Full Lighting for zero FPS cost)
+    if (darknessAlpha > 0.005) {
+      this.resize(viewW, viewH);
+      const lctx = this.lctx;
+      const lw = this.lightCanvas.width;
+      const lh = this.lightCanvas.height;
+      const time = state.elapsedSeconds;
 
-    // 2. Player directional tactical flashlight cone
-    lctx.save();
-    lctx.translate(px, py);
-    lctx.rotate(pAng);
-    const coneLen = 430;
-    const coneSpread = 0.46;
-    const coneGrad = lctx.createRadialGradient(14, 0, 12, 14, 0, coneLen);
-    coneGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
-    coneGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.88)');
-    coneGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    lctx.fillStyle = coneGrad;
-    lctx.beginPath();
-    lctx.moveTo(8, 0);
-    lctx.arc(8, 0, coneLen, -coneSpread, coneSpread);
-    lctx.closePath();
-    lctx.fill();
-    lctx.restore();
+      lctx.save();
+      lctx.globalCompositeOperation = 'source-over';
+      lctx.fillStyle = `rgba(6, 9, 15, ${darknessAlpha.toFixed(3)})`;
+      lctx.fillRect(0, 0, lw, lh);
 
-    // 3. Ceiling room lights
-    for (let i = 0; i < map.lights.length; i++) {
-      const light = map.lights[i];
-      const flicker = powerOn
-        ? 1
-        : 0.92 + Math.sin(time * 9 + i * 2.1) * 0.08;
-      const intensity = (powerOn ? light.intensityOn : light.intensityOff) * flicker;
-      this.cutRadialLight(lctx, light.x, light.y, light.radius, intensity);
-    }
+      lctx.scale(this.scale, this.scale);
+      lctx.translate(-camLeft, -camTop);
+      lctx.globalCompositeOperation = 'destination-out';
 
-    // 4. Mystery Box, Power Switch, Powered Perk Machines & Upgrade Station glows
-    this.cutRadialLight(lctx, map.mysteryBox.x, map.mysteryBox.y, 130, 0.8);
-    this.cutRadialLight(lctx, map.powerSwitch.x, map.powerSwitch.y, 85, 0.72);
-    if (powerOn) {
-      for (const pm of map.perkMachines) {
-        this.cutRadialLight(lctx, pm.x, pm.y, 115, 0.8);
+      // 1. Player personal awareness halo
+      this.cutRadialLight(lctx, px, py, 135, 0.92);
+
+      // 2. Player directional tactical flashlight cone
+      lctx.save();
+      lctx.translate(px, py);
+      lctx.rotate(pAng);
+      const coneLen = 430;
+      const coneSpread = 0.46;
+      const coneGrad = lctx.createRadialGradient(14, 0, 12, 14, 0, coneLen);
+      coneGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+      coneGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.88)');
+      coneGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      lctx.fillStyle = coneGrad;
+      lctx.beginPath();
+      lctx.moveTo(8, 0);
+      lctx.arc(8, 0, coneLen, -coneSpread, coneSpread);
+      lctx.closePath();
+      lctx.fill();
+      lctx.restore();
+
+      // 3. Ceiling room lights
+      for (let i = 0; i < map.lights.length; i++) {
+        const light = map.lights[i];
+        const flicker = powerOn ? 1 : 0.92 + Math.sin(time * 9 + i * 2.1) * 0.08;
+        const intensity = (powerOn ? light.intensityOff * 1.15 : light.intensityOff) * flicker;
+        this.cutRadialLight(lctx, light.x, light.y, light.radius, Math.min(0.85, intensity));
       }
-      this.cutRadialLight(lctx, map.upgradeStation.x, map.upgradeStation.y, 155, 0.92);
-    }
 
-    // 5. Power-up drops & muzzle flashes & Ray Blaster shots
-    for (const drop of state.powerUpDrops) {
-      this.cutRadialLight(lctx, drop.x, drop.y, 80, 0.85);
-    }
-    for (const mf of muzzleFlashes) {
-      this.cutRadialLight(lctx, mf.x, mf.y, 180, 0.95);
-    }
-    for (let i = 0; i < projectiles.length; i++) {
-      const p = projectiles[i];
-      if (!p.active) continue;
-      if (p.isWonder || p.isUpgraded) {
-        this.cutRadialLight(lctx, p.x, p.y, p.isWonder ? 95 : 55, 0.75);
+      // 4. Key station & combat lights
+      this.cutRadialLight(lctx, map.mysteryBox.x, map.mysteryBox.y, 130, 0.8);
+      this.cutRadialLight(lctx, map.powerSwitch.x, map.powerSwitch.y, 85, 0.72);
+      if (powerOn) {
+        for (const pm of map.perkMachines) {
+          this.cutRadialLight(lctx, pm.x, pm.y, 115, 0.85);
+        }
+        this.cutRadialLight(lctx, map.upgradeStation.x, map.upgradeStation.y, 155, 0.92);
       }
+
+      for (const drop of state.powerUpDrops) {
+        this.cutRadialLight(lctx, drop.x, drop.y, 80, 0.85);
+      }
+      for (const mf of muzzleFlashes) {
+        this.cutRadialLight(lctx, mf.x, mf.y, 180, 0.95);
+      }
+      for (let i = 0; i < projectiles.length; i++) {
+        const p = projectiles[i];
+        if (!p.active) continue;
+        if (p.isWonder || p.isUpgraded) {
+          this.cutRadialLight(lctx, p.x, p.y, p.isWonder ? 95 : 55, 0.75);
+        }
+      }
+
+      lctx.restore();
+
+      // Composite darkness mask onto main viewport
+      mainCtx.save();
+      mainCtx.setTransform(1, 0, 0, 1, 0, 0);
+      mainCtx.drawImage(
+        this.lightCanvas,
+        0,
+        0,
+        lw,
+        lh,
+        0,
+        0,
+        mainCtx.canvas.width,
+        mainCtx.canvas.height
+      );
+      mainCtx.restore();
     }
 
-    lctx.restore();
-
-    // Composite darkness mask onto main viewport
-    mainCtx.save();
-    mainCtx.setTransform(1, 0, 0, 1, 0, 0);
-    mainCtx.drawImage(this.lightCanvas, 0, 0, lw, lh, 0, 0, mainCtx.canvas.width, mainCtx.canvas.height);
-    mainCtx.restore();
-
-    // Subtle colored additive glow passes for atmosphere (flashlight tint + station glows)
+    // Crisp colored additive glows (kept active in both modes so stations & combat pop)
     mainCtx.save();
     mainCtx.globalCompositeOperation = 'lighter';
 
-    // Warm flashlight beam haze
-    mainCtx.save();
-    mainCtx.translate(px, py);
-    mainCtx.rotate(pAng);
-    const tintGrad = mainCtx.createRadialGradient(14, 0, 10, 14, 0, 390);
-    tintGrad.addColorStop(0, 'rgba(255, 244, 214, 0.13)');
-    tintGrad.addColorStop(0.6, 'rgba(215, 232, 255, 0.05)');
-    tintGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    mainCtx.fillStyle = tintGrad;
-    mainCtx.beginPath();
-    mainCtx.moveTo(8, 0);
-    mainCtx.arc(8, 0, 390, -0.42, 0.42);
-    mainCtx.closePath();
-    mainCtx.fill();
-    mainCtx.restore();
+    // Flashlight beam haze only when in Current Lighting
+    if (!isFullLighting) {
+      mainCtx.save();
+      mainCtx.translate(px, py);
+      mainCtx.rotate(pAng);
+      const tintGrad = mainCtx.createRadialGradient(14, 0, 10, 14, 0, 390);
+      tintGrad.addColorStop(0, 'rgba(255, 244, 214, 0.13)');
+      tintGrad.addColorStop(0.6, 'rgba(215, 232, 255, 0.05)');
+      tintGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      mainCtx.fillStyle = tintGrad;
+      mainCtx.beginPath();
+      mainCtx.moveTo(8, 0);
+      mainCtx.arc(8, 0, 390, -0.42, 0.42);
+      mainCtx.closePath();
+      mainCtx.fill();
+      mainCtx.restore();
+    }
+
+    // Muzzle flash localized bloom in both lighting modes
+    for (const mf of muzzleFlashes) {
+      this.drawColoredGlow(mainCtx, mf.x, mf.y, 68, hexToRgba(mf.color, 0.2));
+    }
 
     // Mystery box golden aura
     this.drawColoredGlow(mainCtx, map.mysteryBox.x, map.mysteryBox.y, 85, 'rgba(255, 206, 72, 0.15)');
@@ -158,7 +202,7 @@ export class LightingRenderer {
     if (powerOn) {
       for (const pm of map.perkMachines) {
         const perk = PERKS[pm.perkId];
-        this.drawColoredGlow(mainCtx, pm.x, pm.y, 75, hexToRgba(perk.glowColor, 0.14));
+        this.drawColoredGlow(mainCtx, pm.x, pm.y, 75, hexToRgba(perk.glowColor, 0.15));
       }
       this.drawColoredGlow(
         mainCtx,

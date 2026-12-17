@@ -6,9 +6,10 @@ export enum TileType {
   DOOR_OPEN = 4,
   WINDOW = 5,
   EXTERIOR_GROUND = 6,
+  LOW_COVER = 7, // Blocks movement/pathfinding; bullets fire over
 }
 
-export type ZoneId = 'spawn' | 'hallway' | 'power_room' | 'courtyard';
+export type ZoneId = string;
 
 export type PerkId = 'vitality' | 'sleight' | 'trigger' | 'stride';
 
@@ -18,6 +19,46 @@ export type PowerUpType =
   | 'double_points'
   | 'nuke'
   | 'carpenter';
+
+export type MapTheme = 'facility' | 'school';
+
+export type FloorPattern =
+  | 'concrete'
+  | 'grate'
+  | 'linoleum_checker'
+  | 'terrazzo'
+  | 'classroom_tile'
+  | 'gym_hardwood'
+  | 'boiler_concrete';
+
+export interface ZoneDefinition {
+  id: ZoneId;
+  char: string;
+  label: string;
+  floorRgb: [number, number, number];
+  pattern: FloorPattern;
+  stencil?: { tx: number; ty: number; text?: string };
+}
+
+export type MapPropKind =
+  | 'locker_row'
+  | 'chalkboard'
+  | 'desk'
+  | 'lab_bench'
+  | 'lunch_table'
+  | 'gym_court'
+  | 'bleachers'
+  | 'boiler_unit'
+  | 'reception_counter';
+
+export interface MapProp {
+  kind: MapPropKind;
+  tx: number;
+  ty: number;
+  wTiles: number;
+  hTiles: number;
+  orientation?: 'horizontal' | 'vertical';
+}
 
 export interface GridCoord {
   tx: number;
@@ -127,10 +168,20 @@ export interface MapLight {
 export interface MapDefinition {
   id: string;
   name: string;
+  subtitle: string;
+  description: string;
+  sizeTag: string;
+  difficultyTag: string;
+  theme: MapTheme;
+  accentColor: string;
+  startingZoneId: ZoneId;
+  powerRoomLabel: string;
   tileSize: number;
+  zones: ZoneDefinition[];
   asciiGrid: string[];
   zoneGrid: string[];
   playerSpawn: GridCoord;
+  props?: MapProp[];
   doors: Array<{
     id: string;
     label: string;
