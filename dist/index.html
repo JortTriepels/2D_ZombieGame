@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DEAD PROTOCOL — Top-Down 2D Zombies Survival</title>
-    <script type="module" crossorigin src="/assets/index-BBq-G7A7.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CbrtWVjc.css">
+    <script type="module" crossorigin src="/assets/index-DdMbM7F_.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DnHKUT7K.css">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -16,9 +16,12 @@
     <!-- In-Game HUD Overlay -->
     <div id="hud" class="hidden">
       <div class="hud-top-left">
-        <div id="hud-zone" class="pill-badge">SPAWN LOBBY</div>
-        <div id="hud-power" class="pill-badge power-off">POWER: OFF</div>
-        <div id="hud-lighting" class="pill-badge lighting-locked">LIGHT: DARK (LOCKED)</div>
+        <div class="hud-top-badges">
+          <div id="hud-zone" class="pill-badge">SPAWN LOBBY</div>
+          <div id="hud-power" class="pill-badge power-off">POWER: OFF</div>
+          <div id="hud-lighting" class="pill-badge lighting-locked">LIGHT: DARK (LOCKED)</div>
+        </div>
+        <div id="hud-squad" class="hud-squad hidden"></div>
       </div>
 
       <div class="hud-top-center">
@@ -27,10 +30,13 @@
 
       <div class="hud-top-right">
         <div id="hud-zombies-left" class="pill-badge">UNDEAD: 10</div>
+        <div id="hud-ping" class="pill-badge muted hidden">-- ms</div>
         <div id="hud-fps" class="pill-badge muted">60 FPS</div>
       </div>
 
       <div id="hud-toast" class="hidden"></div>
+
+      <div id="hud-spectate-banner" class="hidden"></div>
 
       <div id="hud-announcement" class="hidden">
         <div id="announcement-title">ROUND 1</div>
@@ -88,13 +94,33 @@
         <div class="homescreen-header">
           <div class="modal-kicker">TOP-DOWN TACTICAL ZOMBIES SURVIVAL</div>
           <h1 class="game-title">DEAD PROTOCOL</h1>
-          <p class="modal-desc">
-            Select a containment zone, fortify barricades, restore main power to unlock Full Lighting &amp;
-            Perks, and survive endless escalating waves.
-          </p>
         </div>
 
-        <div class="section-label">SELECT OPERATION MAP</div>
+        <div class="mode-tabs">
+          <button id="tab-solo" class="mode-tab active">SOLO OFFLINE</button>
+          <button id="tab-coop" class="mode-tab">ONLINE CO-OP (2–4P)</button>
+        </div>
+
+        <!-- Co-op Entry Panel (shown when Co-op tab active) -->
+        <div id="coop-entry-panel" class="coop-entry-panel hidden">
+          <div class="coop-row">
+            <div class="field-group">
+              <label for="input-nickname">CALLSIGN</label>
+              <input id="input-nickname" type="text" maxlength="16" placeholder="Survivor" value="Survivor" />
+            </div>
+            <div class="field-group code-group">
+              <label for="input-room-code">ROOM CODE</label>
+              <input id="input-room-code" type="text" maxlength="4" placeholder="ABCD" />
+            </div>
+            <div class="coop-buttons">
+              <button id="btn-create-room" class="btn-primary">CREATE ROOM</button>
+              <button id="btn-join-room" class="btn-secondary">JOIN ROOM</button>
+            </div>
+          </div>
+          <div id="coop-status-msg" class="coop-status-msg hidden"></div>
+        </div>
+
+        <div class="section-label" id="map-section-label">SELECT OPERATION MAP</div>
         <div id="map-cards-grid" class="map-cards-grid"></div>
 
         <div class="controls-bar">
@@ -105,7 +131,7 @@
           <span><kbd>R</kbd> Reload</span>
           <span><kbd>Q</kbd> Swap</span>
           <span><kbd>V</kbd> Knife</span>
-          <span><kbd>E</kbd>/<kbd>F</kbd> Interact</span>
+          <span><kbd>E</kbd>/<kbd>F</kbd> Interact / Revive</span>
           <span><kbd>L</kbd> Lighting</span>
           <span><kbd>Esc</kbd> Pause</span>
         </div>
@@ -114,11 +140,43 @@
       </div>
     </div>
 
+    <!-- Co-op Waiting Lobby Overlay -->
+    <div id="lobby-overlay" class="modal-overlay hidden">
+      <div class="modal-card lobby-card">
+        <div class="modal-kicker">ONLINE CO-OP STAGING ROOM</div>
+        <div class="lobby-code-row">
+          <span class="lobby-code-label">JOIN CODE</span>
+          <span id="lobby-room-code" class="lobby-room-code">----</span>
+          <button id="btn-copy-code" class="btn-secondary small-btn">COPY</button>
+          <span id="lobby-ping" class="pill-badge muted">-- ms</span>
+        </div>
+
+        <div class="lobby-columns">
+          <div class="lobby-col">
+            <div class="section-label">SQUAD (<span id="lobby-player-count">1</span>/4)</div>
+            <div id="lobby-members" class="lobby-members"></div>
+          </div>
+          <div class="lobby-col">
+            <div class="section-label">OPERATION MAP</div>
+            <div id="lobby-map-selector" class="lobby-map-selector"></div>
+          </div>
+        </div>
+
+        <div id="lobby-hint" class="lobby-hint"></div>
+
+        <div class="modal-actions">
+          <button id="btn-lobby-ready" class="btn-secondary">READY UP</button>
+          <button id="btn-lobby-start" class="btn-primary">START MATCH</button>
+          <button id="btn-lobby-leave" class="btn-secondary">LEAVE ROOM</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Pause Overlay -->
     <div id="pause-overlay" class="modal-overlay hidden">
       <div class="modal-card compact">
-        <div class="modal-kicker">PAUSED</div>
-        <h2 class="modal-title">TACTICAL HOLD</h2>
+        <div id="pause-kicker" class="modal-kicker">PAUSED</div>
+        <h2 class="modal-title">TACTICAL MENU</h2>
 
         <div class="audio-controls">
           <label for="volume-slider">Master Volume</label>
@@ -144,9 +202,9 @@
           <div><kbd>Space</kbd> / <kbd>Click</kbd> Fire</div>
           <div><kbd>Shift</kbd> Sprint</div>
           <div><kbd>R</kbd> Reload</div>
-          <div><kbd>Q</kbd> Swap Gun</div>
+          <div><kbd>Q</kbd> Swap / Spectate</div>
           <div><kbd>V</kbd> Knife</div>
-          <div><kbd>E</kbd>/<kbd>F</kbd> Interact</div>
+          <div><kbd>E</kbd>/<kbd>F</kbd> Interact / Revive</div>
           <div><kbd>L</kbd> Lighting Mode</div>
           <div><kbd>Esc</kbd> Resume</div>
         </div>
@@ -171,7 +229,8 @@
           <span id="badge-new-round" class="new-record-badge hidden">NEW RECORD</span>
         </div>
 
-        <div class="stats-grid">
+        <!-- Solo Stats Grid -->
+        <div id="gameover-solo-stats" class="stats-grid">
           <div class="stat-tile">
             <div class="stat-tile-label">
               TOTAL KILLS <span id="badge-new-kills" class="new-record-pill hidden">NEW</span>
@@ -202,8 +261,12 @@
           </div>
         </div>
 
+        <!-- Co-op Squad Scoreboard -->
+        <div id="gameover-coop-board" class="coop-scoreboard hidden"></div>
+
         <div class="modal-actions">
           <button id="btn-restart" class="btn-primary">PLAY AGAIN</button>
+          <button id="btn-gameover-lobby" class="btn-secondary hidden">LOBBY</button>
           <button id="btn-gameover-menu" class="btn-secondary">MAIN MENU</button>
         </div>
       </div>

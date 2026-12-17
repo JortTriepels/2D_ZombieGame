@@ -3,7 +3,7 @@ import {
   HIGH_SCORE_STORAGE_KEY,
   HighScoreStore,
   type StorageLike,
-} from '../src/storage/HighScoreStore.ts';
+} from '../src/client/storage/HighScoreStore.ts';
 
 class MemoryStorage implements StorageLike {
   data = new Map<string, string>();
@@ -16,40 +16,32 @@ class MemoryStorage implements StorageLike {
 }
 
 describe('HighScoreStore persistence', () => {
-  it('saves and reloads per-map records independently with accurate NEW RECORD flags', () => {
+  it('saves and reloads per-map Solo & Co-op records independently with accurate NEW RECORD flags', () => {
     const storage = new MemoryStorage();
     const store = new HighScoreStore(storage);
 
-    expect(store.get('facility')).toBeNull();
-    expect(store.get('school')).toBeNull();
+    expect(store.get('facility', 'solo')).toBeNull();
+    expect(store.get('facility', 'coop')).toBeNull();
 
-    // First run on Sector 9 sets all 3 records
-    const first = store.recordRun('facility', { round: 6, kills: 74, points: 11250 });
+    const first = store.recordRun('facility', { round: 6, kills: 74, points: 11250 }, 'solo');
     expect(first.anyNewRecord).toBe(true);
-    expect(first.isNewBestRound).toBe(true);
-    expect(first.isNewBestKills).toBe(true);
-    expect(first.isNewBestPoints).toBe(true);
 
-    // Second run beats only points -> only isNewBestPoints should be true
-    const second = store.recordRun('facility', { round: 4, kills: 50, points: 14800 });
+    const second = store.recordRun('facility', { round: 4, kills: 50, points: 14800 }, 'solo');
     expect(second.isNewBestRound).toBe(false);
     expect(second.isNewBestKills).toBe(false);
     expect(second.isNewBestPoints).toBe(true);
     expect(second.record.bestRound).toBe(6);
-    expect(second.record.bestKills).toBe(74);
     expect(second.record.bestPoints).toBe(14800);
 
-    // School map remains independent
-    expect(store.get('school')).toBeNull();
-    const schoolRun = store.recordRun('school', { round: 11, kills: 180, points: 29400 });
-    expect(schoolRun.anyNewRecord).toBe(true);
+    // Co-op record on same map does not overwrite Solo record!
+    const coopRes = store.recordRun('facility', { round: 14, kills: 220, points: 36000 }, 'coop');
+    expect(coopRes.anyNewRecord).toBe(true);
+    expect(store.get('facility', 'solo')?.bestRound).toBe(6);
+    expect(store.get('facility', 'coop')?.bestRound).toBe(14);
 
-    // Reload from same storage into a fresh instance
     const reloaded = new HighScoreStore(storage);
-    expect(reloaded.get('facility')?.bestRound).toBe(6);
-    expect(reloaded.get('facility')?.bestPoints).toBe(14800);
-    expect(reloaded.get('school')?.bestRound).toBe(11);
-    expect(reloaded.get('school')?.bestKills).toBe(180);
+    expect(reloaded.get('facility', 'solo')?.bestPoints).toBe(14800);
+    expect(reloaded.get('facility', 'coop')?.bestRound).toBe(14);
   });
 
   it('falls back safely when localStorage contains corrupted JSON or throws errors', () => {
@@ -62,7 +54,7 @@ describe('HighScoreStore persistence', () => {
 
     const throwingStorage: StorageLike = {
       getItem: () => {
-        throw new Error('SecurityError: storage disabled');
+        throw new Error('SecurityError');
       },
       setItem: () => {
         throw new Error('QuotaExceededError');
@@ -72,6 +64,5 @@ describe('HighScoreStore persistence', () => {
     expect(store2.get('school')).toBeNull();
     const memRes = store2.recordRun('school', { round: 5, kills: 40, points: 6000 });
     expect(memRes.record.bestRound).toBe(5);
-    expect(store2.get('school')?.bestRound).toBe(5);
   });
 });

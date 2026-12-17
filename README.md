@@ -11,7 +11,8 @@ Every visual (maps, top-down character/weapon silhouettes, dynamic flashlight co
 - **Zero External Assets:** Pure procedural Canvas 2D rendering + synthesized Web Audio API sound bank (`0` runtime npm dependencies).
 - **Decoupled 60 Hz Simulation & Pathfinding:** Fixed-timestep simulation separated from interpolated rendering, paired with zero-GC **Dijkstra Flow-Field** pathfinding (recomputed on tile change / door open) and `O(N)` **Spatial Hash** zombie separation steering.
 - **2 Playable Maps with Map Selection:** Choose between **Sector 9 Facility** (4-zone industrial bunker) and **Oakridge High School** (6-zone campus with low-cover desks/tables and hardwood gymnasium) from an atmospheric Homescreen with procedurally generated miniature map previews.
-- **Persistent Per-Map High Scores:** Automatically saves **Highest Round Survived**, **Most Kills**, and **Highest Points Earned** independently per map in `localStorage` (`dead_protocol_highscores_v1`) with `NEW RECORD` Game Over callouts.
+- **2–4 Player Online Co-op Multiplayer:** Authoritative Node.js + TypeScript WebSocket server (`ws`) with 4-letter join codes (`ABCD`), Waiting Lobby, multi-source flow-field horde splitting, player scaling, downed/revive/spectator/respawn loop, client-side prediction & 60 FPS entity interpolation, and zero server dependency for Solo offline play.
+- **Persistent Per-Map High Scores:** Automatically saves **Highest Round Survived**, **Most Kills**, and **Highest Points Earned** independently per map and per mode (**Solo** under `dead_protocol_highscores_v1`, **Co-op** under `dead_protocol_coop_highscores_v1`) with `NEW RECORD` Game Over callouts.
 - **13 Weapons + Pack-a-Punch Upgrades:** Starter pistol, wall buys, Mystery Box pool, sniper piercing, shotgun range falloff, 3-round burst rifle, heavy weapon weight modifiers, and two distinct Wonder Weapons (**Ray Blaster** & **Tesla Arc Cannon**).
 - **Power-Activated Full Lighting & Toggle:** Matches begin in locked **Current Lighting** (darkness + directional flashlight cone). Flipping the map's Power Switch triggers a breaker surge and unlocks toggling between **Full Lighting** and **Current Lighting** via `L` or the Pause Menu.
 
@@ -24,16 +25,25 @@ Every visual (maps, top-down character/weapon silhouettes, dynamic flashlight co
 
 ```text
 src/
-├── config/          # Data-driven weapons, perks, power-ups, round scaling & MapRegistry
-│   └── maps/        # facility.ts (Sector 9), school.ts (Oakridge High), index.ts
-├── core/            # Fixed-timestep GameEngine, InputManager, EventBus, ObjectPool, Math2D
-├── map/             # TileMap, circle-vs-tile Collision, FlowField (BFS), SpatialHash
-├── sim/             # Pure headless simulation (Player, Weapon, Combat, Wave, ZombieAI, Interaction, PowerUp)
-├── render/          # Camera, MapRenderer, DecalLayer, EntityRenderer, EffectsRenderer, LightingRenderer, Thumbnails
-├── audio/           # AudioEngine & procedural SoundBank
-├── storage/         # Versioned localStorage HighScoreStore
-└── ui/              # Homescreen, HUD, Pause & Game Over HudController
-tests/               # Vitest unit & stress tests (pathfinding, collision, AI, economy, arsenal, lighting, storage)
+├── shared/          # 100% Isomorphic Pure TS (shared by Browser & Node Server)
+│   ├── config/      # Weapons (13 + PaP), perks, power-ups, rounds & MapRegistry (facility, school)
+│   ├── core/        # EventBus, Math2D, ObjectPool
+│   ├── map/         # TileMap, Collision, Multi-Source FlowField (BFS), SpatialHash
+│   ├── types/       # Zero-DOM PlayerInput, entities, map, state, weapons, events
+│   ├── sim/         # Authoritative GameWorld + 7 systems (1–4 players, downed/revive/respawn)
+│   └── net/         # protocol.ts (typed C->S & S->C messages + compact zombie tuple snapshots)
+├── client/          # Browser Frontend (Vite + Canvas 2D + Web Audio)
+│   ├── core/        # GameEngine (60Hz rAF loop), InputManager (Mouse + O/P/Space keyboard)
+│   ├── net/         # SocketClient (VITE_WS_URL + RTT ping), ClientNetState (prediction + interp)
+│   ├── render/      # Camera, MapRenderer, DecalLayer, EntityRenderer, EffectsRenderer, LightingRenderer
+│   ├── audio/       # AudioEngine & procedural SoundBank
+│   ├── storage/     # HighScoreStore (separate Solo & Co-op buckets)
+│   └── ui/          # HudController (Solo/Co-op Homescreen, Lobby, Squad HUD, Scoreboard)
+└── server/          # Node.js Authoritative WebSocket Server
+    ├── index.ts     # HTTP /health endpoint + ws.WebSocketServer (/ws)
+    ├── RoomManager.ts # 4-char join codes, max 4 players/room, idle room cleanup
+    └── GameRoom.ts  # Fixed 30Hz sim loop, 20Hz snapshots, event fanout, host migration
+tests/               # Vitest suites (pathfinding, collision, AI, economy, arsenal, Co-op, server)
 ```
 
 ---
@@ -46,17 +56,24 @@ tests/               # Vitest unit & stress tests (pathfinding, collision, AI, e
 ### Commands
 
 ```bash
-# Install dev dependencies (vite, typescript, vitest)
+# Install dependencies (ws for server; vite, typescript, vitest, tsx, concurrently for dev)
 npm install
 
-# Start local dev server (http://localhost:5173)
+# Solo-only local dev server (http://localhost:5173, works offline with zero server)
 npm run dev
+
+# Full Multiplayer local dev (launches Vite frontend + Node WS server on :8080 together!)
+# Open 2–4 browser tabs to http://localhost:5173 -> Online Co-op tab -> Create / Join Room
+npm run dev:mp
 
 # Run all automated tests (Vitest)
 npm test
 
-# Strict TypeScript check + production build
+# Typecheck & build both production client (dist/) and Node server (dist-server/)
 npm run build
+
+# Run compiled production WebSocket server
+PORT=8080 npm run start:server
 ```
 
 ---
@@ -83,7 +100,7 @@ npm run build
 
 ## Complete Weapon Armory (13 Weapons)
 
-All stats below match [`src/config/weapons.ts`](src/config/weapons.ts). Mystery Box costs **`950` pts** per roll; Pack-a-Punch Upgrade Station costs **`5,000` pts** (requires Power). Wall Buy ammo refills cost **50%** of base weapon price (`4,500` pts for upgraded ammo).
+All stats below match [`src/shared/config/weapons.ts`](src/shared/config/weapons.ts). Mystery Box costs **`950` pts** per roll; Pack-a-Punch Upgrade Station costs **`5,000` pts** (requires Power). Wall Buy ammo refills cost **50%** of base weapon price (`4,500` pts for upgraded ammo).
 
 | Weapon | Class | Mode | Source | Base Damage (Crit) | RPM | Mag / Reserve | Reload | Special Mechanics | Pack-a-Punch Variant & Key Boosts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -154,4 +171,57 @@ All stats below match [`src/config/weapons.ts`](src/config/weapons.ts). Mystery 
 - **Future Objectives & Easter Egg Hooks:**
   1. **School Bell & PA System Broadcast:** Wire 3 wall-mounted intercom boxes (Front Entrance, Locker Hallway, Gymnasium) that chime in a musical sequence when activated after Power is restored—unlocking a secret Principal's Office supply cache or permanent Double Points round.
   2. **Chalkboard Locker Combination Cipher:** Procedurally write a 3-digit code across the History Room and Science Lab chalkboards each match; interacting with the matching locker in the Main Locker Hallway pops it open for a free Perk bottle or upgraded weapon drop.
-  3. **Science Lab Bio-Purge & Gym Roof Beacon:** Collect 3 chemical reagents from the Boiler Room, Cafeteria, and Classrooms to synthesize a purifier at the Science Lab bench, then survive a 60-second Lockdown in the Gymnasium to summon an extraction chopper.
+### 3. Science Lab Bio-Purge & Gym Roof Beacon
+Collect 3 chemical reagents from the Boiler Room, Cafeteria, and Classrooms to synthesize a purifier at the Science Lab bench, then survive a 60-second Lockdown in the Gymnasium to summon an extraction chopper.
+
+---
+
+## Online Co-op Multiplayer & Self-Hosting Guide
+
+### Co-op Mechanics
+- **Room Codes & Lobby:** Create a room to get a 4-letter join code (e.g., `K7MP`), share it with up to 3 teammates, select **Sector 9 Facility** or **Oakridge High School**, and click **Start Match**.
+- **Downed, Revive & Respawn:** Hitting `0 HP` in Co-op puts you into a **Downed** crawl (`35s` bleed-out timer, perks lost, zombies ignore downed players). Any living teammate can hold `E`/`F` for `3.2s` to revive you (`+150` bonus pts & `2.0s` grace invulnerability). Bled-out players spectate living teammates (`Q` or Click to cycle) and respawn automatically on the next round with starter gear.
+- **Shared vs. Individual State:** Doors, barricades, Power Switch, Mystery Box/Pack-a-Punch timers (locked to the paying player until claimed/expired), rounds, and Power-Up drops are shared squad-wide. Points, weapons, perks, camera, flashlight cones, and post-power `Full Lighting` / `Current Lighting` toggle (`L`) remain personal.
+
+### Production Self-Hosting (`https://` + `wss://`)
+The client automatically connects to `wss://<current-domain>/ws` in production (or `VITE_WS_URL` if set at build time).
+
+1. **Build Client & Server:**
+   ```bash
+   npm ci
+   npm run build
+   ```
+   - Static frontend output: `dist/`
+   - Compiled Node.js WebSocket server: `dist-server/server/index.js`
+
+2. **Run the Authoritative Server** (via `systemd` or `pm2`):
+   ```bash
+   PORT=8080 npm run start:server
+   # Health check endpoint: GET http://127.0.0.1:8080/health
+   ```
+
+3. **Reverse Proxy with SSL/TLS:**
+   - **Caddy (automatic HTTPS):**
+     ```caddyfile
+     zombies.yourdomain.com {
+       root * /var/www/dead-protocol/dist
+       handle /ws* {
+         reverse_proxy 127.0.0.1:8080
+       }
+       handle /health {
+         reverse_proxy 127.0.0.1:8080
+       }
+       file_server
+     }
+     ```
+   - **Nginx (WebSocket upgrade headers):**
+     ```nginx
+     location /ws {
+       proxy_pass http://127.0.0.1:8080;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+       proxy_set_header Host $host;
+       proxy_read_timeout 3600s;
+     }
+     ```

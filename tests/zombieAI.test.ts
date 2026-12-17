@@ -1,35 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FIXED_DT } from '../src/config/constants.ts';
-import type { InputSnapshot } from '../src/core/InputManager.ts';
-import { GameWorld } from '../src/sim/GameWorld.ts';
-import { spawnZombieAtUnlockedBarricade } from '../src/sim/WaveSystem.ts';
-
-function idleInput(world: GameWorld): InputSnapshot {
-  return {
-    moveX: 0,
-    moveY: 0,
-    mouseScreenX: 0,
-    mouseScreenY: 0,
-    mouseWorldX: world.state.player.x + 100,
-    mouseWorldY: world.state.player.y,
-    fireHeld: false,
-    fireJustPressed: false,
-    reloadJustPressed: false,
-    swapJustPressed: false,
-    meleeJustPressed: false,
-    sprintHeld: false,
-    interactHeld: false,
-    interactJustPressed: false,
-    pauseJustPressed: false,
-    toggleLightingJustPressed: false,
-  };
-}
+import { FIXED_DT } from '../src/shared/config/constants.ts';
+import { GameWorld } from '../src/shared/sim/GameWorld.ts';
+import { spawnZombieAtUnlockedBarricade } from '../src/shared/sim/WaveSystem.ts';
+import { createIdlePlayerInput } from '../src/shared/types/input.ts';
 
 describe('Zombie AI Barricade-to-Chase Lifecycle', () => {
   it('transitions from exterior spawn -> tear all planks -> vault inside -> flow-field chase', () => {
     const world = new GameWorld();
     world.reset(true);
-    // Keep wave spawner quiet so we isolate a single zombie
     world.state.round.phase = 'active';
     world.state.round.remainingToSpawn = 0;
 
@@ -42,11 +20,10 @@ describe('Zombie AI Barricade-to-Chase Lifecycle', () => {
     expect(zombie.enteredPlayableArea).toBe(false);
 
     const statesSeen = new Set<string>([zombie.state]);
-    const input = idleInput(world);
+    const input = createIdlePlayerInput(0);
 
-    // Step simulation up to 20 seconds of game time
     for (let i = 0; i < 60 * 20; i++) {
-      world.fixedUpdate(FIXED_DT, input);
+      world.fixedUpdateSolo(FIXED_DT, input);
       statesSeen.add(zombie.state);
       if (zombie.state === 'CHASE_FLOW') break;
     }
@@ -70,7 +47,6 @@ describe('Zombie AI Barricade-to-Chase Lifecycle', () => {
     world.state.round.phase = 'active';
     world.state.round.remainingToSpawn = 0;
 
-    // Place 56 zombies inside the Spawn Lobby near each other to stress separation + flow-field
     for (let i = 0; i < 56; i++) {
       const ok = spawnZombieAtUnlockedBarricade(world);
       expect(ok).toBe(true);
@@ -87,18 +63,14 @@ describe('Zombie AI Barricade-to-Chase Lifecycle', () => {
       z.enteredPlayableArea = true;
     }
 
-    const input = idleInput(world);
+    const input = createIdlePlayerInput(0);
     const start = performance.now();
     for (let tick = 0; tick < 120; tick++) {
-      world.fixedUpdate(FIXED_DT, input);
+      world.fixedUpdateSolo(FIXED_DT, input);
     }
-    const elapsedMs = performance.now() - start;
-    const avgTickMs = elapsedMs / 120;
-
-    // Must run far below 16.6ms 60Hz budget (typically < 1ms)
+    const avgTickMs = (performance.now() - start) / 120;
     expect(avgTickMs).toBeLessThan(4);
 
-    // Verify zombies have spread out via separation steering (not stacked into 1 pixel)
     let distinctPairs = 0;
     for (let i = 1; i < active.length; i++) {
       const d = Math.hypot(active[i].x - active[0].x, active[i].y - active[0].y);

@@ -1,34 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { FIXED_DT, PLAYER_RADIUS } from '../src/config/constants.ts';
-import { MAP_REGISTRY, getMapById } from '../src/config/maps/index.ts';
-import { SCHOOL_MAP } from '../src/config/maps/school.ts';
-import type { InputSnapshot } from '../src/core/InputManager.ts';
-import { moveCircleWithTileCollision, raycastBulletWall } from '../src/map/Collision.ts';
-import { FlowField } from '../src/map/FlowField.ts';
-import { TileMap } from '../src/map/TileMap.ts';
-import { GameWorld } from '../src/sim/GameWorld.ts';
-import { TileType } from '../src/types/map.ts';
+import { FIXED_DT, PLAYER_RADIUS } from '../src/shared/config/constants.ts';
+import { MAP_REGISTRY, getMapById } from '../src/shared/config/maps/index.ts';
+import { SCHOOL_MAP } from '../src/shared/config/maps/school.ts';
+import { moveCircleWithTileCollision, raycastBulletWall } from '../src/shared/map/Collision.ts';
+import { FlowField } from '../src/shared/map/FlowField.ts';
+import { TileMap } from '../src/shared/map/TileMap.ts';
+import { GameWorld } from '../src/shared/sim/GameWorld.ts';
+import { createIdlePlayerInput, type PlayerInput } from '../src/shared/types/input.ts';
+import { TileType } from '../src/shared/types/map.ts';
 
-function makeInput(overrides: Partial<InputSnapshot> = {}): InputSnapshot {
-  return {
-    moveX: 0,
-    moveY: 0,
-    mouseScreenX: 0,
-    mouseScreenY: 0,
-    mouseWorldX: 0,
-    mouseWorldY: 0,
-    fireHeld: false,
-    fireJustPressed: false,
-    reloadJustPressed: false,
-    swapJustPressed: false,
-    meleeJustPressed: false,
-    sprintHeld: false,
-    interactHeld: false,
-    interactJustPressed: false,
-    pauseJustPressed: false,
-    toggleLightingJustPressed: false,
-    ...overrides,
-  };
+function makeInput(overrides: Partial<PlayerInput> = {}): PlayerInput {
+  return { ...createIdlePlayerInput(0), ...overrides };
 }
 
 describe('MapRegistry & Oakridge High School Map', () => {
@@ -45,25 +27,22 @@ describe('MapRegistry & Oakridge High School Map', () => {
     expect(map.zoneDefs.size).toBe(6);
     expect(map.barricades.length).toBe(14);
 
-    // Every barricade must sit on a WINDOW tile with valid exterior & interior walkable tiles
     for (const b of map.barricades) {
       expect(map.getTile(b.tileX, b.tileY)).toBe(TileType.WINDOW);
       expect(map.getTile(b.exteriorTileX, b.exteriorTileY)).toBe(TileType.EXTERIOR_GROUND);
       expect(map.isInteriorWalkable(b.interiorTileX, b.interiorTileY)).toBe(true);
     }
 
-    // Open all 7 doors and verify every zone (Boiler, Classrooms, Hallway, Cafeteria, Gym) reaches Spawn
     for (const d of map.doors) map.openDoor(d);
     const ff = new FlowField(map.width, map.height);
     ff.compute(map, SCHOOL_MAP.playerSpawn.tx, SCHOOL_MAP.playerSpawn.ty);
 
-    // Check key landmarks in each zone are reachable
     const landmarks = [
-      SCHOOL_MAP.powerSwitch, // Boiler Room
-      SCHOOL_MAP.mysteryBox, // Classrooms / Science Lab
-      SCHOOL_MAP.upgradeStation, // Gymnasium
-      { tileX: 18, tileY: 18 }, // Main Locker Hallway
-      { tileX: 37, tileY: 26 }, // Cafeteria
+      SCHOOL_MAP.powerSwitch,
+      SCHOOL_MAP.mysteryBox,
+      SCHOOL_MAP.upgradeStation,
+      { tileX: 18, tileY: 18 },
+      { tileX: 37, tileY: 26 },
     ];
     for (const lm of landmarks) {
       expect(ff.getDistanceAt(lm.tileX, lm.tileY)).toBeLessThan(0xffff);
@@ -72,13 +51,11 @@ describe('MapRegistry & Oakridge High School Map', () => {
 
   it('blocks player/zombie movement at LOW_COVER classroom desks while allowing bullets to fire over', () => {
     const map = new TileMap(SCHOOL_MAP);
-    // History classroom desk is at (18, 7)
     expect(map.getTile(18, 7)).toBe(TileType.LOW_COVER);
     expect(map.isSolidForPlayer(18, 7)).toBe(true);
     expect(map.isSolidForInteriorZombie(18, 7)).toBe(true);
     expect(map.isSolidForBullet(18, 7)).toBe(false);
 
-    // Bullet ray from (17, 7) across desk (18, 7) to (19, 7) must pass unobstructed
     const hit = raycastBulletWall(
       map,
       map.tileCenterX(17),
@@ -88,13 +65,10 @@ describe('MapRegistry & Oakridge High School Map', () => {
     );
     expect(hit).toBeNull();
 
-    // Player walking right from (17, 7) into desk (18, 7) must be stopped at desk edge
-    const startX = map.tileCenterX(17);
-    const startY = map.tileCenterY(7);
     const moved = moveCircleWithTileCollision(
       map,
-      startX,
-      startY,
+      map.tileCenterX(17),
+      map.tileCenterY(7),
       36,
       0,
       PLAYER_RADIUS,
@@ -114,21 +88,20 @@ describe('MapRegistry & Oakridge High School Map', () => {
     world.state.round.phase = 'active';
     world.state.round.remainingToSpawn = 5;
     world.state.round.spawnTimer = 999;
-    world.state.points = 10000;
+    const p = world.getPrimaryPlayer();
+    p.points = 10000;
 
-    // Flip Power Switch in Boiler Room
-    world.state.player.x = world.map.powerSwitch.x;
-    world.state.player.y = world.map.powerSwitch.y;
-    world.fixedUpdate(FIXED_DT, makeInput({ interactJustPressed: true }));
+    p.x = world.map.powerSwitch.x;
+    p.y = world.map.powerSwitch.y;
+    world.fixedUpdateSolo(FIXED_DT, makeInput({ interactJustPressed: true }));
     expect(world.state.powerOn).toBe(true);
     expect(world.state.lightingUnlocked).toBe(true);
     expect(world.state.lightingMode).toBe('full');
 
-    // Buy Stride Spritz in Gymnasium
-    const stride = world.map.perkMachines.find((p) => p.perkId === 'stride')!;
-    world.state.player.x = stride.x;
-    world.state.player.y = stride.y;
-    world.fixedUpdate(FIXED_DT, makeInput({ interactJustPressed: true }));
-    expect(world.state.player.perks.has('stride')).toBe(true);
+    const stride = world.map.perkMachines.find((pm) => pm.perkId === 'stride')!;
+    p.x = stride.x;
+    p.y = stride.y;
+    world.fixedUpdateSolo(FIXED_DT, makeInput({ interactJustPressed: true }));
+    expect(p.perks.has('stride')).toBe(true);
   });
 });
