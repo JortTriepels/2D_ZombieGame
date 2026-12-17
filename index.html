@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SECTOR 9 — Top-Down 2D Zombies Survival</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Low-health pulsing crimson vignette -->
+    <div id="damage-vignette"></div>
+
+    <!-- In-Game HUD Overlay -->
+    <div id="hud" class="hidden">
+      <div class="hud-top-left">
+        <div id="hud-zone" class="pill-badge">SPAWN LOBBY</div>
+        <div id="hud-power" class="pill-badge power-off">POWER: OFF</div>
+      </div>
+
+      <div class="hud-top-center">
+        <div id="hud-powerups"></div>
+      </div>
+
+      <div class="hud-top-right">
+        <div id="hud-zombies-left" class="pill-badge">UNDEAD: 10</div>
+        <div id="hud-fps" class="pill-badge muted">60 FPS</div>
+      </div>
+
+      <div id="hud-announcement" class="hidden">
+        <div id="announcement-title">ROUND 1</div>
+        <div id="announcement-sub">SURVIVE THE HORDE</div>
+      </div>
+
+      <div id="hud-prompt" class="hidden">
+        <div id="prompt-text">Press [E] to interact</div>
+        <div id="prompt-sub"></div>
+      </div>
+
+      <div class="hud-bottom-left">
+        <div class="round-block">
+          <div class="round-label">ROUND</div>
+          <div id="hud-round">1</div>
+        </div>
+        <div id="hud-perks"></div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="points-row">
+          <span class="points-label">POINTS</span>
+          <span id="hud-points">500</span>
+        </div>
+
+        <div class="bars-row">
+          <div class="stat-bar">
+            <span class="bar-tag">HP</span>
+            <div class="bar-track"><div id="hud-hp-fill" class="bar-fill hp"></div></div>
+            <span id="hud-hp-text" class="bar-num">100</span>
+          </div>
+          <div class="stat-bar">
+            <span class="bar-tag">STM</span>
+            <div class="bar-track"><div id="hud-stamina-fill" class="bar-fill stamina"></div></div>
+          </div>
+        </div>
+
+        <div class="weapon-panel">
+          <div class="weapon-header">
+            <span id="hud-weapon-name">M1911</span>
+            <span id="hud-weapon-secondary" class="secondary-hint"></span>
+          </div>
+          <div class="ammo-row">
+            <span id="hud-ammo-mag">8</span>
+            <span class="ammo-slash">/</span>
+            <span id="hud-ammo-reserve">80</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Start Menu Overlay -->
+    <div id="menu-overlay" class="modal-overlay">
+      <div class="modal-card">
+        <div class="modal-kicker">SECTOR 9 CONTAINMENT BREACH</div>
+        <h1 class="game-title">DEAD PROTOCOL</h1>
+        <p class="modal-desc">
+          Survive endless rounds in a 4-zone facility. Repair barricades, open doors, restore power,
+          roll the Mystery Box, drink Perks, and Pack-a-Punch your arsenal.
+        </p>
+
+        <div class="controls-grid">
+          <div><kbd>WASD</kbd> Move</div>
+          <div><kbd>Mouse</kbd> Aim &amp; Fire</div>
+          <div><kbd>Shift</kbd> Sprint</div>
+          <div><kbd>R</kbd> Reload</div>
+          <div><kbd>Q</kbd> / <kbd>Scroll</kbd> Swap</div>
+          <div><kbd>V</kbd> Quick Knife</div>
+          <div><kbd>E</kbd> / <kbd>F</kbd> Interact / Repair</div>
+          <div><kbd>Esc</kbd> / <kbd>P</kbd> Pause</div>
+        </div>
+
+        <div class="tip-box">
+          <strong>Precision Crits:</strong> Center-mass shots on a zombie's head core deal
+          <strong>2x+ critical damage</strong> and award <strong>+100 pts</strong> on kill.
+        </div>
+
+        <button id="btn-start" class="btn-primary">DEPLOY TO SECTOR 9</button>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="modal-overlay hidden">
+      <div class="modal-card compact">
+        <div class="modal-kicker">PAUSED</div>
+        <h2 class="modal-title">TACTICAL HOLD</h2>
+
+        <div class="audio-controls">
+          <label for="volume-slider">Master Volume</label>
+          <input id="volume-slider" type="range" min="0" max="100" value="65" />
+          <button id="btn-mute" class="btn-secondary">Mute</button>
+        </div>
+
+        <div class="controls-grid small">
+          <div><kbd>WASD</kbd> Move</div>
+          <div><kbd>Shift</kbd> Sprint</div>
+          <div><kbd>R</kbd> Reload</div>
+          <div><kbd>Q</kbd> Swap Gun</div>
+          <div><kbd>V</kbd> Knife</div>
+          <div><kbd>E</kbd>/<kbd>F</kbd> Interact</div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn-primary">RESUME</button>
+          <button id="btn-pause-restart" class="btn-secondary">RESTART RUN</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="modal-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-kicker danger">OVERRUN</div>
+        <h2 class="game-title danger">GAME OVER</h2>
+        <div id="gameover-rounds" class="gameover-headline">SURVIVED TO ROUND 1</div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-tile-label">TOTAL KILLS</div>
+            <div id="stat-kills" class="stat-tile-value">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-tile-label">CRITICAL KILLS</div>
+            <div id="stat-crits" class="stat-tile-value gold">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-tile-label">MELEE KILLS</div>
+            <div id="stat-melee" class="stat-tile-value">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-tile-label">ACCURACY</div>
+            <div id="stat-accuracy" class="stat-tile-value">0%</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-tile-label">POINTS EARNED</div>
+            <div id="stat-points" class="stat-tile-value gold">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-tile-label">TIME SURVIVED</div>
+            <div id="stat-time" class="stat-tile-value">0:00</div>
+          </div>
+        </div>
+
+        <button id="btn-restart" class="btn-primary">PLAY AGAIN</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
