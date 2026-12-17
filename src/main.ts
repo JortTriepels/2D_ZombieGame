@@ -1,6 +1,6 @@
 import { AudioEngine } from './audio/AudioEngine.ts';
 import { SoundBank } from './audio/SoundBank.ts';
-import { DEFAULT_MAP_ID, getMapById } from './config/maps/index.ts';
+import { DEFAULT_MAP_ID, MAP_REGISTRY, getMapById } from './config/maps/index.ts';
 import { GameEngine } from './core/GameEngine.ts';
 import { InputManager } from './core/InputManager.ts';
 import { CanvasRenderer } from './render/CanvasRenderer.ts';
@@ -30,8 +30,15 @@ function bootstrap(): void {
     }
   };
 
+  const blurActiveElement = (): void => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
   const startRun = (mapId: string = selectedMapId): void => {
     selectedMapId = mapId;
+    blurActiveElement();
     audio.unlock();
     world.loadMap(getMapById(selectedMapId), true);
     renderer.resetForWorld(world);
@@ -51,6 +58,7 @@ function bootstrap(): void {
     onSelectMap: selectMapOnMenu,
     onStart: () => startRun(selectedMapId),
     onResume: () => {
+      blurActiveElement();
       audio.unlock();
       if (world.state.status === 'paused') {
         world.state.status = 'playing';
@@ -83,9 +91,20 @@ function bootstrap(): void {
     renderer.resize();
   });
 
-  // Quick Enter shortcut on Game Over to jump right back into the same map
+  // Full keyboard navigation shortcuts for Homescreen & Game Over
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Enter' && world.state.status === 'gameover') {
+    if (world.state.status === 'menu') {
+      if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+        const idx = MAP_REGISTRY.findIndex((m) => m.id === selectedMapId);
+        const dir = e.code === 'ArrowRight' ? 1 : -1;
+        const nextIdx = (idx + dir + MAP_REGISTRY.length) % MAP_REGISTRY.length;
+        const nextId = MAP_REGISTRY[nextIdx].id;
+        hud.setSelectedMap(nextId);
+        selectMapOnMenu(nextId);
+      } else if (e.code === 'Enter') {
+        startRun(selectedMapId);
+      }
+    } else if (e.code === 'Enter' && world.state.status === 'gameover') {
       startRun(world.map.id);
     }
   });
@@ -117,7 +136,14 @@ function bootstrap(): void {
       );
     },
     render: (alpha, frameDt) => {
-      renderer.render(world, alpha, frameDt, input.mouseScreenX, input.mouseScreenY);
+      renderer.render(
+        world,
+        alpha,
+        frameDt,
+        input.mouseScreenX,
+        input.mouseScreenY,
+        input.aimMode
+      );
       hud.sync(world);
     },
     onFpsSample: (fps) => {

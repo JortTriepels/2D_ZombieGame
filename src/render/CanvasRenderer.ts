@@ -1,4 +1,5 @@
-import { lerp } from '../core/Math2D.ts';
+import type { AimMode } from '../core/InputManager.ts';
+import { lerp, lerpAngle } from '../core/Math2D.ts';
 import type { GameWorld } from '../sim/GameWorld.ts';
 import type { GameEvent } from '../types/events.ts';
 import { Camera } from './Camera.ts';
@@ -130,18 +131,30 @@ export class CanvasRenderer {
     alpha: number,
     frameDt: number,
     mouseScreenX: number,
-    mouseScreenY: number
+    mouseScreenY: number,
+    aimMode: AimMode = 'mouse'
   ): void {
     const state = world.state;
     const p = state.player;
     const px = lerp(p.prevX, p.x, alpha);
     const py = lerp(p.prevY, p.y, alpha);
+    const pAng = lerpAngle(p.prevAngle, p.angle, alpha);
+
+    // Project look-ahead along keyboard facing direction when using O/P aiming
+    const lookTargetX =
+      aimMode === 'keyboard'
+        ? this.camera.viewportW * 0.5 + Math.cos(pAng) * 320
+        : mouseScreenX;
+    const lookTargetY =
+      aimMode === 'keyboard'
+        ? this.camera.viewportH * 0.5 + Math.sin(pAng) * 240
+        : mouseScreenY;
 
     this.camera.update(
       px,
       py,
-      mouseScreenX,
-      mouseScreenY,
+      lookTargetX,
+      lookTargetY,
       world.map.pixelWidth,
       world.map.pixelHeight,
       frameDt
@@ -210,9 +223,13 @@ export class CanvasRenderer {
       ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
     }
 
-    // Screen-space tactical reticle during active play
+    // Screen-space tactical reticle during active play (tracks mouse or keyboard aim vector)
     if (state.status === 'playing') {
-      this.effects.renderCrosshair(ctx, mouseScreenX, mouseScreenY, state);
+      const reticleX =
+        aimMode === 'keyboard' ? px + Math.cos(pAng) * 165 - camLeft : mouseScreenX;
+      const reticleY =
+        aimMode === 'keyboard' ? py + Math.sin(pAng) * 165 - camTop : mouseScreenY;
+      this.effects.renderCrosshair(ctx, reticleX, reticleY, state);
     }
   }
 }

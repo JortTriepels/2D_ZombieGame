@@ -65,16 +65,17 @@ npm run build
 
 | Key / Input | Action |
 | --- | --- |
-| `W` `A` `S` `D` or Arrow Keys | Move |
-| `Mouse Move` | Aim weapon & directional flashlight cone |
-| `Left Click` | Fire equipped weapon |
+| `W` `A` `S` `D` or Arrow Keys | Move (also `←`/`→` switches maps on Homescreen) |
+| `Mouse Move` or `O` / `P` | Aim weapon & directional flashlight cone (`O` = turn left, `P` = turn right) |
+| `Left Click` or `Space` | Fire equipped weapon (full keyboard play supported) |
 | `Shift` | Sprint (consumes stamina bar) |
 | `R` | Reload equipped weapon |
 | `Q` / `Scroll Wheel` / `1` `2` | Swap between 2 held weapons |
 | `V` | Quick melee / knife lunge (cancels reload; one-hit kill Round 1; `+130` pts on kill) |
 | `E` or `F` | Interact (tap: doors, Wall Buys, Mystery Box, Power Switch, Perks, Pack-a-Punch · hold: repair barricade planks) |
 | `L` | Toggle Lighting Mode (**Full Lighting** ↔ **Current Lighting**) — unlocked once Power is ON |
-| `Esc` or `P` | Pause / Tactical Hold menu (volume, mute, lighting toggle, restart, main menu) |
+| `Esc` | Pause / Tactical Hold menu (volume, mute, lighting toggle, restart, main menu) |
+| `Enter` | Deploy from Homescreen / Quick Restart on Game Over |
 
 > **Precision Bullseye Crits:** Shots striking the inner **35% core radius** of a zombie's head deal critical damage (`1.25x–4.0x` depending on weapon) and award **`+100` bonus points** on kill (`+10` per bullet hit, `+50` body kill, `+130` melee kill).
 

@@ -1,3 +1,5 @@
+export type AimMode = 'mouse' | 'keyboard';
+
 export interface InputSnapshot {
   moveX: number;
   moveY: number;
@@ -5,6 +7,8 @@ export interface InputSnapshot {
   mouseScreenY: number;
   mouseWorldX: number;
   mouseWorldY: number;
+  aimMode?: AimMode;
+  turnDir?: number; // -1 = O (left/CCW), +1 = P (right/CW)
   fireHeld: boolean;
   fireJustPressed: boolean;
   reloadJustPressed: boolean;
@@ -19,7 +23,8 @@ export interface InputSnapshot {
 
 export class InputManager {
   private keysDown = new Set<string>();
-  private fireHeld = false;
+  private mouseFireHeld = false;
+  private keyFireHeld = false;
   private fireQueued = false;
   private reloadQueued = false;
   private swapQueued = false;
@@ -28,6 +33,7 @@ export class InputManager {
   private pauseQueued = false;
   private toggleLightingQueued = false;
 
+  aimMode: AimMode = 'mouse';
   mouseScreenX = 0;
   mouseScreenY = 0;
   mouseWorldX = 0;
@@ -67,12 +73,23 @@ export class InputManager {
     const isRepeat = this.keysDown.has(code);
     this.keysDown.add(code);
 
+    if (code === 'KeyO' || code === 'KeyP') {
+      this.aimMode = 'keyboard';
+    }
+
+    if (code === 'Space') {
+      this.keyFireHeld = true;
+      if (!isRepeat) {
+        this.fireQueued = true;
+      }
+    }
+
     if (!isRepeat) {
       if (code === 'KeyR') this.reloadQueued = true;
       if (code === 'KeyQ' || code === 'Digit1' || code === 'Digit2') this.swapQueued = true;
       if (code === 'KeyV') this.meleeQueued = true;
       if (code === 'KeyE' || code === 'KeyF') this.interactQueued = true;
-      if (code === 'Escape' || code === 'KeyP') this.pauseQueued = true;
+      if (code === 'Escape') this.pauseQueued = true;
       if (code === 'KeyL') this.toggleLightingQueued = true;
     }
 
@@ -89,6 +106,9 @@ export class InputManager {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keysDown.delete(e.code);
+    if (e.code === 'Space') {
+      this.keyFireHeld = false;
+    }
   };
 
   private onBlur = (): void => {
@@ -97,20 +117,26 @@ export class InputManager {
 
   private onMouseMove = (e: MouseEvent): void => {
     const rect = this.canvas.getBoundingClientRect();
-    this.mouseScreenX = e.clientX - rect.left;
-    this.mouseScreenY = e.clientY - rect.top;
+    const nx = e.clientX - rect.left;
+    const ny = e.clientY - rect.top;
+    if (Math.hypot(nx - this.mouseScreenX, ny - this.mouseScreenY) > 3) {
+      this.aimMode = 'mouse';
+    }
+    this.mouseScreenX = nx;
+    this.mouseScreenY = ny;
   };
 
   private onMouseDown = (e: MouseEvent): void => {
     if (e.button === 0) {
-      this.fireHeld = true;
+      this.aimMode = 'mouse';
+      this.mouseFireHeld = true;
       this.fireQueued = true;
     }
   };
 
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) {
-      this.fireHeld = false;
+      this.mouseFireHeld = false;
     }
   };
 
@@ -139,6 +165,10 @@ export class InputManager {
       moveY *= inv;
     }
 
+    let turnDir = 0;
+    if (this.keysDown.has('KeyO')) turnDir -= 1;
+    if (this.keysDown.has('KeyP')) turnDir += 1;
+
     const snap: InputSnapshot = {
       moveX,
       moveY,
@@ -146,7 +176,9 @@ export class InputManager {
       mouseScreenY: this.mouseScreenY,
       mouseWorldX: this.mouseWorldX,
       mouseWorldY: this.mouseWorldY,
-      fireHeld: this.fireHeld,
+      aimMode: this.aimMode,
+      turnDir,
+      fireHeld: this.mouseFireHeld || this.keyFireHeld,
       fireJustPressed: this.fireQueued,
       reloadJustPressed: this.reloadQueued,
       swapJustPressed: this.swapQueued,
@@ -174,7 +206,8 @@ export class InputManager {
 
   resetAllInputs(): void {
     this.keysDown.clear();
-    this.fireHeld = false;
+    this.mouseFireHeld = false;
+    this.keyFireHeld = false;
     this.clearQueued();
   }
 }

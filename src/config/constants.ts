@@ -4,6 +4,7 @@ export const TILE_SIZE = 48;
 
 export const PLAYER_RADIUS = 14;
 export const PLAYER_BASE_SPEED = 185;
+export const PLAYER_KEYBOARD_TURN_SPEED = 3.6; // rad/s (~206 deg/s) for O/P keyboard aiming
 export const PLAYER_SPRINT_MULT = 1.48;
 export const PLAYER_BASE_HP = 100;
 export const PLAYER_VITALITY_HP = 225;

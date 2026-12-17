@@ -8,6 +8,7 @@ import {
   PLAYER_BASE_STAMINA,
   PLAYER_HP_REGEN_DELAY,
   PLAYER_HP_REGEN_RATE,
+  PLAYER_KEYBOARD_TURN_SPEED,
   PLAYER_SPRINT_MULT,
   PLAYER_STAMINA_DRAIN,
   PLAYER_STAMINA_REGEN,
@@ -26,8 +27,15 @@ export function updatePlayerSystem(world: GameWorld, dt: number, input: InputSna
   // Update stamina pool for Stride perk
   player.maxStamina = hasStride ? PLAYER_BASE_STAMINA * 2 : PLAYER_BASE_STAMINA;
 
-  // Aim toward mouse in world space
-  player.angle = Math.atan2(input.mouseWorldY - player.y, input.mouseWorldX - player.x);
+  // Aiming: optional keyboard rotation (O = left, P = right) or mouse world aim
+  const turnDir = input.turnDir ?? 0;
+  if (input.aimMode === 'keyboard' || turnDir !== 0) {
+    if (turnDir !== 0) {
+      player.angle = normalizeAngle(player.angle + turnDir * PLAYER_KEYBOARD_TURN_SPEED * dt);
+    }
+  } else {
+    player.angle = Math.atan2(input.mouseWorldY - player.y, input.mouseWorldX - player.x);
+  }
 
   const isMoving = Math.abs(input.moveX) > 0.01 || Math.abs(input.moveY) > 0.01;
   const wantsSprint = input.sprintHeld && isMoving && !input.fireHeld;
