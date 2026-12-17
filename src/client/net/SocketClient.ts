@@ -81,7 +81,7 @@ export class SocketClient {
         ws.addEventListener('error', () => {
           if (!settled) {
             settled = true;
-            reject(new Error('Multiplayer server unreachable (run npm run dev:mp locally)'));
+            reject(new Error('Multiplayer server unreachable. Please try again in a moment.'));
           }
         });
       } catch (err) {
