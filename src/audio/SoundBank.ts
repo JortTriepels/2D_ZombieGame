@@ -1,5 +1,5 @@
 import type { GameEvent } from '../types/events.ts';
-import type { WeaponClass } from '../types/weapons.ts';
+import type { SoundProfile } from '../types/weapons.ts';
 import type { AudioEngine } from './AudioEngine.ts';
 
 /**
@@ -24,11 +24,10 @@ export class SoundBank {
         this.playClick(950, 0.04, 0.14);
         break;
       case 'weapon_reload_start':
-        this.playClick(520, 0.05, 0.15);
+        this.playReloadCue(ev.soundProfile, false);
         break;
       case 'weapon_reload_done':
-        this.playClick(760, 0.04, 0.18);
-        setTimeout(() => this.playClick(1120, 0.05, 0.16), 70);
+        this.playReloadCue(ev.soundProfile ?? 'rifle', true);
         break;
       case 'weapon_swapped':
         this.playClick(420, 0.04, 0.12);
@@ -41,6 +40,9 @@ export class SoundBank {
         break;
       case 'explosion':
         this.playExplosion(0.45);
+        break;
+      case 'lightning_chain':
+        this.playLightningChain(ev.segments.length, ev.upgraded);
         break;
       case 'player_damaged':
         this.playPlayerHit();
@@ -109,7 +111,7 @@ export class SoundBank {
     }
   }
 
-  private playGunshot(profile: WeaponClass, upgraded: boolean): void {
+  private playGunshot(profile: SoundProfile, upgraded: boolean): void {
     const ctx = this.audio.getContext();
     const master = this.audio.getMaster();
     const noiseBuf = this.audio.getNoiseBuffer();
@@ -133,6 +135,36 @@ export class SoundBank {
       return;
     }
 
+    if (profile === 'tesla') {
+      // High-voltage Tesla Arc Cannon discharge crack + downward electric buzz
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(1800, now);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.38, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(master);
+      noise.start(now);
+      noise.stop(now + 0.28);
+
+      const zap = ctx.createOscillator();
+      const zGain = ctx.createGain();
+      zap.type = 'sawtooth';
+      zap.frequency.setValueAtTime(upgraded ? 1680 : 1240, now);
+      zap.frequency.exponentialRampToValueAtTime(140, now + 0.25);
+      zGain.gain.setValueAtTime(0.28, now);
+      zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+      zap.connect(zGain);
+      zGain.connect(master);
+      zap.start(now);
+      zap.stop(now + 0.28);
+      return;
+    }
+
     // Filtered noise burst for ballistic crack
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
@@ -144,11 +176,31 @@ export class SoundBank {
     let vol = 0.34;
     let bodyStart = 180;
 
-    if (profile === 'shotgun') {
+    if (profile === 'sniper') {
+      freq = 1650;
+      duration = 0.28;
+      vol = 0.56;
+      bodyStart = 140;
+    } else if (profile === 'shotgun') {
       freq = 680;
       duration = 0.22;
       vol = 0.52;
       bodyStart = 125;
+    } else if (profile === 'auto_shotgun') {
+      freq = 760;
+      duration = 0.16;
+      vol = 0.44;
+      bodyStart = 145;
+    } else if (profile === 'heavy_lmg') {
+      freq = 820;
+      duration = 0.11;
+      vol = 0.36;
+      bodyStart = 135;
+    } else if (profile === 'burst_rifle') {
+      freq = 1280;
+      duration = 0.1;
+      vol = 0.34;
+      bodyStart = 185;
     } else if (profile === 'rifle' || profile === 'lmg') {
       freq = 920;
       duration = 0.15;
@@ -162,7 +214,7 @@ export class SoundBank {
     }
 
     filter.frequency.setValueAtTime(freq, now);
-    filter.Q.value = 0.9;
+    filter.Q.value = profile === 'sniper' ? 0.65 : 0.9;
 
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(vol, now);
@@ -179,8 +231,8 @@ export class SoundBank {
     const bGain = ctx.createGain();
     body.type = 'triangle';
     body.frequency.setValueAtTime(bodyStart, now);
-    body.frequency.exponentialRampToValueAtTime(38, now + duration * 0.85);
-    bGain.gain.setValueAtTime(vol * 0.75, now);
+    body.frequency.exponentialRampToValueAtTime(36, now + duration * 0.85);
+    bGain.gain.setValueAtTime(vol * 0.78, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.9);
     body.connect(bGain);
     bGain.connect(master);
@@ -192,14 +244,58 @@ export class SoundBank {
       const laser = ctx.createOscillator();
       const lGain = ctx.createGain();
       laser.type = 'sine';
-      laser.frequency.setValueAtTime(1450, now);
-      laser.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+      laser.frequency.setValueAtTime(profile === 'sniper' ? 1820 : 1450, now);
+      laser.frequency.exponentialRampToValueAtTime(340, now + 0.15);
       lGain.gain.setValueAtTime(0.16, now);
-      lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
       laser.connect(lGain);
       lGain.connect(master);
       laser.start(now);
-      laser.stop(now + 0.16);
+      laser.stop(now + 0.17);
+    }
+  }
+
+  private playLightningChain(chainHops: number, upgraded: boolean): void {
+    const ctx = this.audio.getContext();
+    const master = this.audio.getMaster();
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const count = Math.max(1, Math.min(6, chainHops));
+    for (let i = 0; i < count; i++) {
+      const start = now + i * 0.035;
+      const baseFreq = (upgraded ? 1600 : 1150) + (i % 2) * 320;
+      this.playTone(ctx, master, baseFreq, start, 0.06, 0.14, 'sawtooth');
+    }
+  }
+
+  private playReloadCue(profile: SoundProfile, finished: boolean): void {
+    const ctx = this.audio.getContext();
+    const master = this.audio.getMaster();
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+
+    if (profile === 'tesla' || profile === 'wonder') {
+      this.playTone(ctx, master, finished ? 920 : 380, now, 0.11, 0.16, 'sine');
+      if (finished) {
+        this.playTone(ctx, master, 1380, now + 0.08, 0.14, 0.15, 'triangle');
+      }
+      return;
+    }
+
+    if (profile === 'heavy_lmg' || profile === 'lmg' || profile === 'sniper') {
+      // Heavy metallic bolt/feed-tray clank
+      this.playClick(finished ? 420 : 280, 0.07, 0.22);
+      if (finished) {
+        setTimeout(() => this.playClick(680, 0.06, 0.2), 95);
+      }
+      return;
+    }
+
+    if (!finished) {
+      this.playClick(520, 0.05, 0.15);
+    } else {
+      this.playClick(760, 0.04, 0.18);
+      setTimeout(() => this.playClick(1120, 0.05, 0.16), 70);
     }
   }
 

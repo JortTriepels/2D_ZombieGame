@@ -22,6 +22,8 @@ export function updateWeaponSystem(world: GameWorld, dt: number, input: InputSna
   if (input.swapJustPressed && player.weapons[1] !== null) {
     player.activeSlot = player.activeSlot === 0 ? 1 : 0;
     player.reloadTimer = 0;
+    player.burstRemaining = 0;
+    player.burstTimer = 0;
     player.fireCooldown = Math.max(player.fireCooldown, 0.14);
     world.events.emit({ type: 'weapon_swapped' });
     return;
@@ -36,7 +38,7 @@ export function updateWeaponSystem(world: GameWorld, dt: number, input: InputSna
       const loaded = Math.min(needed, activeWeapon.reserveAmmo);
       activeWeapon.magAmmo += loaded;
       activeWeapon.reserveAmmo -= loaded;
-      world.events.emit({ type: 'weapon_reload_done' });
+      world.events.emit({ type: 'weapon_reload_done', soundProfile: stats.soundProfile });
     }
     return;
   }
@@ -44,6 +46,28 @@ export function updateWeaponSystem(world: GameWorld, dt: number, input: InputSna
   // Manual reload request
   if (input.reloadJustPressed) {
     startReload(world, activeWeapon);
+    return;
+  }
+
+  // Continue in-progress 3-round burst
+  if (player.burstRemaining > 0) {
+    player.burstTimer -= dt;
+    if (player.burstTimer <= 0) {
+      if (activeWeapon.magAmmo > 0) {
+        player.burstRemaining--;
+        const burstFinished = player.burstRemaining === 0;
+        fireSingleShot(world, activeWeapon, burstFinished);
+        if (!burstFinished) {
+          player.burstTimer = stats.burstInterval ?? 0.052;
+        }
+      } else {
+        player.burstRemaining = 0;
+        player.burstTimer = 0;
+        if (activeWeapon.reserveAmmo > 0) {
+          startReload(world, activeWeapon);
+        }
+      }
+    }
     return;
   }
 
@@ -62,7 +86,17 @@ export function updateWeaponSystem(world: GameWorld, dt: number, input: InputSna
     return;
   }
 
-  fireActiveWeapon(world, activeWeapon);
+  if (cfg.fireMode === 'burst') {
+    const burstSize = stats.burstCount ?? 3;
+    const moreToFire = Math.min(burstSize - 1, activeWeapon.magAmmo - 1);
+    fireSingleShot(world, activeWeapon, moreToFire <= 0);
+    if (moreToFire > 0) {
+      player.burstRemaining = moreToFire;
+      player.burstTimer = stats.burstInterval ?? 0.052;
+    }
+  } else {
+    fireSingleShot(world, activeWeapon, true);
+  }
 }
 
 export function startReload(world: GameWorld, weapon: WeaponInstance): boolean {
@@ -71,24 +105,37 @@ export function startReload(world: GameWorld, weapon: WeaponInstance): boolean {
   if (player.reloadTimer > 0) return false;
   if (weapon.magAmmo >= stats.magSize || weapon.reserveAmmo <= 0) return false;
 
+  player.burstRemaining = 0;
+  player.burstTimer = 0;
   const hasSleight = player.perks.has('sleight');
   const duration = hasSleight ? stats.reloadTime * 0.5 : stats.reloadTime;
   player.reloadTimer = duration;
   player.reloadDuration = duration;
-  world.events.emit({ type: 'weapon_reload_start', duration });
+  world.events.emit({
+    type: 'weapon_reload_start',
+    duration,
+    soundProfile: stats.soundProfile,
+  });
   return true;
 }
 
-function fireActiveWeapon(world: GameWorld, weapon: WeaponInstance): void {
+function fireSingleShot(
+  world: GameWorld,
+  weapon: WeaponInstance,
+  applyCooldown: boolean
+): void {
   const player = world.state.player;
+  const cfg = getWeaponConfig(weapon.configId);
   const stats = getWeaponStats(weapon);
   const hasTrigger = player.perks.has('trigger');
 
   weapon.magAmmo--;
   world.state.stats.shotsFired++;
 
-  const effectiveRpm = hasTrigger ? stats.rpm * 1.33 : stats.rpm;
-  player.fireCooldown = 60 / effectiveRpm;
+  if (applyCooldown) {
+    const effectiveRpm = hasTrigger ? stats.rpm * 1.33 : stats.rpm;
+    player.fireCooldown = 60 / effectiveRpm;
+  }
 
   const damageMult = hasTrigger ? 1.25 : 1.0;
   const moving = Math.hypot(player.vx, player.vy) > 20;
@@ -98,6 +145,9 @@ function fireActiveWeapon(world: GameWorld, weapon: WeaponInstance): void {
   const muzzleDist = player.radius + stats.barrelLength;
   const muzzleX = player.x + Math.cos(player.angle) * muzzleDist;
   const muzzleY = player.y + Math.sin(player.angle) * muzzleDist;
+
+  const isTesla = (stats.chainCount ?? 0) > 0;
+  const isSniper = cfg.weaponClass === 'sniper';
 
   for (let i = 0; i < stats.pellets; i++) {
     const spreadOffset = (Math.random() * 2 - 1) * totalSpread;
@@ -112,17 +162,27 @@ function fireActiveWeapon(world: GameWorld, weapon: WeaponInstance): void {
     proj.damage = stats.damage * damageMult;
     proj.critMultiplier = stats.critMultiplier;
     proj.pierceLeft = stats.pierceCount;
+    proj.pierceFalloff = stats.pierceFalloff ?? 1.0;
+    proj.distanceTraveled = 0;
+    proj.maxRange = stats.maxRange ?? 0;
+    proj.falloffStart = stats.falloffStart ?? 0;
+    proj.minRangeDamageRatio = stats.minRangeDamageRatio ?? 1.0;
     proj.splashRadius = stats.splashRadius;
     proj.splashDamage = stats.splashDamage * damageMult;
-    proj.maxLife = stats.splashRadius > 0 ? 1.35 : 0.85;
+    proj.chainCount = stats.chainCount ?? 0;
+    proj.chainRange = stats.chainRange ?? 0;
+    proj.chainDamageRatio = stats.chainDamageRatio ?? 0.9;
+    proj.maxLife = stats.splashRadius > 0 || isTesla ? 1.35 : isSniper ? 1.1 : 0.85;
     proj.life = proj.maxLife;
     proj.color = stats.tracerColor;
-    proj.isWonder = stats.soundProfile === 'wonder';
+    proj.isWonder = cfg.weaponClass === 'wonder';
+    proj.isTesla = isTesla;
+    proj.isSniper = isSniper;
     proj.isUpgraded = weapon.upgraded;
     proj.hitZombieIds.clear();
   }
 
-  player.recoilBloom = Math.min(0.11, player.recoilBloom + 0.015);
+  player.recoilBloom = Math.min(0.11, player.recoilBloom + (isSniper ? 0.025 : 0.014));
 
   world.events.emit({
     type: 'weapon_fired',
@@ -138,6 +198,8 @@ function fireActiveWeapon(world: GameWorld, weapon: WeaponInstance): void {
 
   // Auto-reload on empty magazine if reserve ammo exists
   if (weapon.magAmmo === 0 && weapon.reserveAmmo > 0) {
+    player.burstRemaining = 0;
+    player.burstTimer = 0;
     startReload(world, weapon);
   }
 }

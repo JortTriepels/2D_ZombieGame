@@ -212,12 +212,64 @@ export class EntityRenderer {
     ctx.lineTo(10 + Math.min(8, stats.barrelLength * 0.35), 2);
     ctx.stroke();
 
-    // Equipped weapon silhouette
+    // Equipped weapon silhouette (class-distinct procedural shapes)
+    const style = stats.silhouetteStyle ?? 'assault_rifle';
     ctx.fillStyle = stats.weaponColor;
     ctx.strokeStyle = activeWeapon.upgraded ? stats.accentColor : '#15181e';
     ctx.lineWidth = activeWeapon.upgraded ? 1.6 : 1.2;
-    ctx.fillRect(6, 0.5, stats.barrelLength, 5);
-    ctx.strokeRect(6, 0.5, stats.barrelLength, 5);
+
+    if (style === 'sniper') {
+      // Long precision rifle body + muzzle brake + mounted optic scope
+      ctx.fillRect(5, 0.5, stats.barrelLength - 4, 4.8);
+      ctx.strokeRect(5, 0.5, stats.barrelLength - 4, 4.8);
+      ctx.fillStyle = stats.accentColor;
+      ctx.fillRect(stats.barrelLength - 1, 0, 5, 5.8); // Muzzle brake
+      ctx.fillRect(10, -2, 11, 3); // Scope
+    } else if (style === 'drum_shotgun') {
+      // Chunky auto-shotgun receiver + circular drum magazine underbarrel
+      ctx.fillRect(6, 0, stats.barrelLength, 6.2);
+      ctx.strokeRect(6, 0, stats.barrelLength, 6.2);
+      ctx.fillStyle = stats.accentColor;
+      ctx.beginPath();
+      ctx.arc(14, 6.5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (style === 'heavy_lmg' || style === 'lmg') {
+      // Heavy ventilated barrel shroud + side belt/box magazine
+      ctx.fillRect(5, -0.2, stats.barrelLength, 6.4);
+      ctx.strokeRect(5, -0.2, stats.barrelLength, 6.4);
+      ctx.fillStyle = stats.accentColor;
+      ctx.fillRect(11, 5.8, style === 'heavy_lmg' ? 9 : 7, 4.6); // Ammo box/drum
+      ctx.strokeRect(11, 5.8, style === 'heavy_lmg' ? 9 : 7, 4.6);
+    } else if (style === 'tesla') {
+      // Twin-coil Tesla Arc Cannon with glowing electric capacitor rings
+      ctx.fillRect(6, -0.5, stats.barrelLength - 4, 7);
+      ctx.strokeRect(6, -0.5, stats.barrelLength - 4, 7);
+      ctx.fillStyle = stats.accentColor;
+      ctx.fillRect(14, -2, 3, 10);
+      ctx.fillRect(21, -2, 3, 10);
+      ctx.beginPath();
+      ctx.arc(6 + stats.barrelLength - 1, 3, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 'raygun') {
+      // Retro sci-fi Ray Blaster with glowing core fins
+      ctx.fillRect(6, 0, stats.barrelLength, 6);
+      ctx.strokeRect(6, 0, stats.barrelLength, 6);
+      ctx.fillStyle = stats.accentColor;
+      ctx.fillRect(10, -1.5, 8, 2);
+      ctx.beginPath();
+      ctx.arc(6 + stats.barrelLength, 3, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 'burst_rifle') {
+      // Crisp tactical M16A4 profile with carry-rail accent
+      ctx.fillRect(6, 0.4, stats.barrelLength, 5.2);
+      ctx.strokeRect(6, 0.4, stats.barrelLength, 5.2);
+      ctx.fillStyle = stats.accentColor;
+      ctx.fillRect(11, -1.2, 10, 2.2);
+    } else {
+      ctx.fillRect(6, 0.5, stats.barrelLength, 5);
+      ctx.strokeRect(6, 0.5, stats.barrelLength, 5);
+    }
 
     // Head / helmet
     ctx.fillStyle = '#d7b598';

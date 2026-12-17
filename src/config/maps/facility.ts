@@ -355,6 +355,15 @@ export const FACILITY_MAP: MapDefinition = {
       facingAngle: Math.PI / 2,
       zoneId: 'power_room',
     },
+    {
+      id: 'wb_aa12',
+      weaponId: 'aa12',
+      cost: 1500,
+      tileX: 35,
+      tileY: 17,
+      facingAngle: Math.PI / 2,
+      zoneId: 'courtyard',
+    },
   ],
   perkMachines: [
     {

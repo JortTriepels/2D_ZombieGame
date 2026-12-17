@@ -86,6 +86,10 @@ export class CanvasRenderer {
         this.effects.spawnExplosion(ev.x, ev.y, ev.radius, ev.color);
         this.decals.stampScorch(ev.x, ev.y, ev.radius);
         break;
+      case 'lightning_chain':
+        this.camera.addTrauma(0.32);
+        this.effects.spawnLightningChain(ev.segments, ev.color, ev.upgraded);
+        break;
       case 'player_damaged':
         this.camera.addTrauma(0.65);
         break;

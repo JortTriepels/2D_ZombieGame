@@ -12,6 +12,7 @@ import {
   PLAYER_STAMINA_DRAIN,
   PLAYER_STAMINA_REGEN,
 } from '../config/constants.ts';
+import { getWeaponStats } from '../config/weapons.ts';
 import type { InputSnapshot } from '../core/InputManager.ts';
 import { clamp, normalizeAngle } from '../core/Math2D.ts';
 import { moveCircleWithTileCollision } from '../map/Collision.ts';
@@ -47,7 +48,10 @@ export function updatePlayerSystem(world: GameWorld, dt: number, input: InputSna
     }
   }
 
-  let speed = PLAYER_BASE_SPEED;
+  const activeWeapon = player.weapons[player.activeSlot] ?? player.weapons[0];
+  const weaponWeightMult = getWeaponStats(activeWeapon).moveSpeedMult ?? 1.0;
+
+  let speed = PLAYER_BASE_SPEED * weaponWeightMult;
   if (hasStride) speed *= 1.15;
   if (player.isSprinting) speed *= PLAYER_SPRINT_MULT;
 
@@ -99,8 +103,10 @@ function performMeleeAttack(world: GameWorld): void {
   const player = world.state.player;
   player.meleeCooldown = MELEE_COOLDOWN;
   player.meleeAnimTimer = MELEE_ANIM_TIME;
-  // Cancel reload on knife lunge (classic CoD reload-cancel!)
+  // Cancel reload & active burst on knife lunge (classic CoD reload-cancel!)
   player.reloadTimer = 0;
+  player.burstRemaining = 0;
+  player.burstTimer = 0;
 
   world.events.emit({
     type: 'melee_swing',

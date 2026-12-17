@@ -5,9 +5,10 @@ import {
   POINTS_KILL_MELEE,
   ZOMBIE_CRIT_CORE_RATIO,
 } from '../config/constants.ts';
-import { segmentCircleDistance } from '../core/Math2D.ts';
+import { clamp, segmentCircleDistance } from '../core/Math2D.ts';
 import { raycastBulletWall } from '../map/Collision.ts';
 import type { Projectile, Zombie } from '../types/entities.ts';
+import type { LightningSegment } from '../types/events.ts';
 import type { GameWorld } from './GameWorld.ts';
 import { maybeSpawnPowerUp } from './PowerUpSystem.ts';
 
@@ -20,10 +21,26 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
 
     p.prevX = p.x;
     p.prevY = p.y;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
+    const stepX = p.vx * dt;
+    const stepY = p.vy * dt;
+    const stepDist = Math.hypot(stepX, stepY);
 
+    // Clamp final segment if projectile hits its hard maxRange this tick
+    let clippedByRange = false;
+    if (p.maxRange > 0 && p.distanceTraveled + stepDist >= p.maxRange) {
+      const remaining = Math.max(0, p.maxRange - p.distanceTraveled);
+      const frac = stepDist > 1e-6 ? remaining / stepDist : 0;
+      p.x += stepX * frac;
+      p.y += stepY * frac;
+      p.distanceTraveled = p.maxRange;
+      clippedByRange = true;
+    } else {
+      p.x += stepX;
+      p.y += stepY;
+      p.distanceTraveled += stepDist;
+    }
+
+    p.life -= dt;
     if (p.life <= 0) {
       p.active = false;
       continue;
@@ -35,10 +52,23 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
     const endY = wallHit ? wallHit.y : p.y;
 
     // Collect zombies intersected along segment, sorted by closest parameter t
-    const hitCandidates: Array<{ zombie: Zombie; t: number; isCrit: boolean; hitX: number; hitY: number }> = [];
+    const hitCandidates: Array<{
+      zombie: Zombie;
+      t: number;
+      isCrit: boolean;
+      hitX: number;
+      hitY: number;
+    }> = [];
     const midX = (p.prevX + endX) * 0.5;
     const midY = (p.prevY + endY) * 0.5;
     const queryR = Math.hypot(endX - p.prevX, endY - p.prevY) * 0.5 + 24;
+
+    const segDx = endX - p.prevX;
+    const segDy = endY - p.prevY;
+    const segLen = Math.hypot(segDx, segDy);
+    const invSegLen = segLen > 1e-6 ? 1 / segLen : 0;
+    const ux = segDx * invSegLen;
+    const uy = segDy * invSegLen;
 
     world.zombieHash.queryRadius(midX, midY, queryR, (z) => {
       if (!z.active || p.hitZombieIds.has(z.id)) return;
@@ -46,7 +76,13 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
       const hitRad = z.radius + (p.isWonder ? 6 : 2.5);
       if (res.distSq <= hitRad * hitRad) {
         const critRad = z.radius * ZOMBIE_CRIT_CORE_RATIO;
-        const isCrit = !p.isWonder && res.distSq <= critRad * critRad;
+        // Measure perpendicular distance to trajectory line so 60Hz tick boundaries
+        // never turn a dead-center headshot into a body hit
+        const perpDist =
+          segLen > 1e-6
+            ? Math.abs((z.x - p.prevX) * uy - (z.y - p.prevY) * ux)
+            : Math.sqrt(res.distSq);
+        const isCrit = !p.isWonder && perpDist <= critRad;
         hitCandidates.push({ zombie: z, t: res.t, isCrit, hitX: res.hitX, hitY: res.hitY });
       }
     });
@@ -56,6 +92,7 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
     }
 
     const shotAngle = Math.atan2(p.vy, p.vx);
+    const rangeMult = computeRangeFalloff(p);
     let stoppedByZombie = false;
 
     for (let h = 0; h < hitCandidates.length; h++) {
@@ -64,9 +101,19 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
       p.hitZombieIds.add(hit.zombie.id);
       world.state.stats.shotsHit++;
 
-      const dmg = hit.isCrit ? p.damage * p.critMultiplier : p.damage;
+      const baseDmg = p.damage * rangeMult;
+      const dmg = hit.isCrit ? baseDmg * p.critMultiplier : baseDmg;
       damageZombie(world, hit.zombie, dmg, hit.isCrit, false, shotAngle);
 
+      // Chain-Lightning Wonder Weapon (Tesla Arc Cannon)
+      if (p.chainCount > 0) {
+        triggerLightningChain(world, p, hit.zombie, baseDmg);
+        p.active = false;
+        stoppedByZombie = true;
+        break;
+      }
+
+      // Explosive Splash Wonder / PaP Weapon
       if (p.splashRadius > 0) {
         triggerSplashDamage(world, p, hit.hitX, hit.hitY, hit.zombie.id);
         p.active = false;
@@ -74,8 +121,10 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
         break;
       }
 
+      // Piercing penetration (Sniper, Marksman, Heavy LMG, Upgraded Guns)
       if (p.pierceLeft > 0) {
         p.pierceLeft--;
+        p.damage *= p.pierceFalloff;
       } else {
         p.active = false;
         stoppedByZombie = true;
@@ -83,13 +132,74 @@ export function updateCombatSystem(world: GameWorld, dt: number): void {
       }
     }
 
-    if (!stoppedByZombie && wallHit) {
-      if (p.splashRadius > 0) {
-        triggerSplashDamage(world, p, wallHit.x, wallHit.y, -1);
+    if (!stoppedByZombie) {
+      if (wallHit) {
+        if (p.splashRadius > 0) {
+          triggerSplashDamage(world, p, wallHit.x, wallHit.y, -1);
+        }
+        p.active = false;
+      } else if (clippedByRange) {
+        p.active = false;
       }
-      p.active = false;
     }
   }
+}
+
+function computeRangeFalloff(p: Projectile): number {
+  if (p.maxRange <= 0 || p.minRangeDamageRatio >= 1) return 1;
+  if (p.distanceTraveled <= p.falloffStart) return 1;
+  const span = Math.max(1, p.maxRange - p.falloffStart);
+  const t = clamp((p.distanceTraveled - p.falloffStart) / span, 0, 1);
+  return 1 - t * (1 - p.minRangeDamageRatio);
+}
+
+function triggerLightningChain(
+  world: GameWorld,
+  p: Projectile,
+  primaryTarget: Zombie,
+  primaryDamage: number
+): void {
+  const visited = new Set<number>([primaryTarget.id]);
+  const segments: LightningSegment[] = [];
+  let curX = primaryTarget.x;
+  let curY = primaryTarget.y;
+  let hopDamage = primaryDamage * p.chainDamageRatio;
+  const maxRangeSq = p.chainRange * p.chainRange;
+
+  for (let hop = 0; hop < p.chainCount; hop++) {
+    let bestTarget: Zombie | null = null;
+    let bestDistSq = maxRangeSq;
+
+    world.zombieHash.queryRadius(curX, curY, p.chainRange + 20, (z) => {
+      if (!z.active || visited.has(z.id)) return;
+      const dx = z.x - curX;
+      const dy = z.y - curY;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestTarget = z;
+      }
+    });
+
+    if (!bestTarget) break;
+    const nextZombie: Zombie = bestTarget;
+    visited.add(nextZombie.id);
+    segments.push({ x1: curX, y1: curY, x2: nextZombie.x, y2: nextZombie.y });
+
+    const arcAngle = Math.atan2(nextZombie.y - curY, nextZombie.x - curX);
+    damageZombie(world, nextZombie, hopDamage, false, false, arcAngle);
+
+    curX = nextZombie.x;
+    curY = nextZombie.y;
+    hopDamage *= p.chainDamageRatio;
+  }
+
+  world.events.emit({
+    type: 'lightning_chain',
+    segments,
+    color: p.color,
+    upgraded: p.isUpgraded,
+  });
 }
 
 function triggerSplashDamage(
@@ -136,7 +246,6 @@ export function damageZombie(
   zombie.hp -= effectiveDamage;
   zombie.hitFlashTimer = 0.1;
 
-  // Award bullet hit points (classic CoD +10 per hit)
   if (!isMelee) {
     world.awardPoints(POINTS_BULLET_HIT, zombie.x, zombie.y - 12, false);
   }
@@ -171,7 +280,6 @@ export function killZombie(
 ): void {
   if (!zombie.active) return;
 
-  // Release barricade slot if this zombie was tearing planks
   if (zombie.targetBarricadeId) {
     const b = world.map.barricadeById.get(zombie.targetBarricadeId);
     if (b && b.occupiedByZombieId === zombie.id) {
@@ -194,7 +302,6 @@ export function killZombie(
       world.awardPoints(POINTS_KILL_BODY, zombie.x, zombie.y - 16, false);
     }
 
-    // Power-ups only drop if zombie has entered playable interior space
     if (zombie.enteredPlayableArea) {
       maybeSpawnPowerUp(world, zombie.x, zombie.y);
     }

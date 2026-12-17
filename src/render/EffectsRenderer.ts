@@ -1,6 +1,7 @@
 import { MAX_FLOATING_TEXTS, MAX_PARTICLES } from '../config/constants.ts';
 import { ObjectPool } from '../core/ObjectPool.ts';
 import type { FloatingText, Particle, Projectile } from '../types/entities.ts';
+import type { LightningSegment } from '../types/events.ts';
 import type { GameState } from '../types/state.ts';
 import type { DecalLayer } from './DecalLayer.ts';
 
@@ -14,10 +15,19 @@ export interface MuzzleFlash {
   size: number;
 }
 
+export interface LightningArcEffect {
+  segments: LightningSegment[];
+  color: string;
+  upgraded: boolean;
+  timer: number;
+  maxTimer: number;
+}
+
 export class EffectsRenderer {
   readonly particles: ObjectPool<Particle>;
   readonly floatingTexts: ObjectPool<FloatingText>;
   readonly muzzleFlashes: MuzzleFlash[] = [];
+  readonly lightningArcs: LightningArcEffect[] = [];
 
   constructor() {
     this.particles = new ObjectPool<Particle>(MAX_PARTICLES, () => ({
@@ -54,6 +64,40 @@ export class EffectsRenderer {
     this.particles.resetAll();
     this.floatingTexts.resetAll();
     this.muzzleFlashes.length = 0;
+    this.lightningArcs.length = 0;
+  }
+
+  spawnLightningChain(segments: LightningSegment[], color: string, upgraded: boolean): void {
+    if (segments.length > 0) {
+      this.lightningArcs.push({
+        segments,
+        color,
+        upgraded,
+        timer: 0.24,
+        maxTimer: 0.24,
+      });
+    }
+    // Electric sparks at every shocked target endpoint
+    for (const seg of segments) {
+      for (let i = 0; i < 6; i++) {
+        const p = this.particles.acquire();
+        const a = Math.random() * Math.PI * 2;
+        const spd = 75 + Math.random() * 145;
+        p.x = seg.x2;
+        p.y = seg.y2;
+        p.vx = Math.cos(a) * spd;
+        p.vy = Math.sin(a) * spd;
+        p.size = 2.4 + Math.random() * 1.8;
+        p.color = i % 2 === 0 ? color : '#ffffff';
+        p.alpha = 1;
+        p.life = 0.22 + Math.random() * 0.14;
+        p.maxLife = p.life;
+        p.drag = 7;
+        p.kind = 'spark';
+        p.angle = a;
+        p.spin = 0;
+      }
+    }
   }
 
   spawnMuzzleFlash(x: number, y: number, angle: number, color: string, upgraded: boolean): void {
@@ -227,6 +271,13 @@ export class EffectsRenderer {
       }
     }
 
+    for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
+      this.lightningArcs[i].timer -= dt;
+      if (this.lightningArcs[i].timer <= 0) {
+        this.lightningArcs.splice(i, 1);
+      }
+    }
+
     const parts = this.particles.items;
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
@@ -270,7 +321,20 @@ export class EffectsRenderer {
       const p = projectiles[i];
       if (!p.active) continue;
 
-      if (p.isWonder) {
+      if (p.isTesla) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (p.isWonder) {
         ctx.save();
         ctx.translate(p.x, p.y);
         const ang = Math.atan2(p.vy, p.vx);
@@ -289,11 +353,55 @@ export class EffectsRenderer {
       } else {
         ctx.save();
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = p.isUpgraded ? 3 : 2;
+        ctx.lineWidth = p.isSniper ? (p.isUpgraded ? 4 : 3.2) : p.isUpgraded ? 3 : 2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(p.prevX, p.prevY);
         ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 1b. Procedural jagged Chain-Lightning arcs (Tesla Arc Cannon)
+    for (let i = 0; i < this.lightningArcs.length; i++) {
+      const arc = this.lightningArcs[i];
+      const frac = arc.timer / arc.maxTimer;
+      for (const seg of arc.segments) {
+        const dx = seg.x2 - seg.x1;
+        const dy = seg.y2 - seg.y1;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const nx = -dy / len;
+        const ny = dx / len;
+        const steps = 6;
+
+        const pts: Array<{ x: number; y: number }> = [{ x: seg.x1, y: seg.y1 }];
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const jitter = (Math.random() - 0.5) * 20;
+          pts.push({
+            x: seg.x1 + dx * t + nx * jitter,
+            y: seg.y1 + dy * t + ny * jitter,
+          });
+        }
+        pts.push({ x: seg.x2, y: seg.y2 });
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Outer electric aura
+        ctx.globalAlpha = frac * 0.85;
+        ctx.strokeStyle = arc.color;
+        ctx.lineWidth = arc.upgraded ? 7 : 5.5;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+        ctx.stroke();
+
+        // Crisp white lightning core
+        ctx.globalAlpha = frac;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
         ctx.stroke();
         ctx.restore();
       }

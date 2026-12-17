@@ -549,6 +549,15 @@ export const SCHOOL_MAP: MapDefinition = {
       facingAngle: Math.PI,
       zoneId: 'cafeteria',
     },
+    {
+      id: 's_wb_m16a4',
+      weaponId: 'm16a4',
+      cost: 1250,
+      tileX: 33,
+      tileY: 11,
+      facingAngle: 0,
+      zoneId: 'gymnasium',
+    },
   ],
   perkMachines: [
     {

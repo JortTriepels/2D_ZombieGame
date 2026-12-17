@@ -1,6 +1,13 @@
 import type { PerkId, PowerUpType, ZoneId } from './map.ts';
 import type { LightingMode } from './state.ts';
-import type { WeaponClass } from './weapons.ts';
+import type { SoundProfile } from './weapons.ts';
+
+export interface LightningSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
 
 export type GameEvent =
   | {
@@ -8,15 +15,15 @@ export type GameEvent =
       x: number;
       y: number;
       angle: number;
-      soundProfile: WeaponClass;
+      soundProfile: SoundProfile;
       upgraded: boolean;
       muzzleColor: string;
       screenShake: number;
       pellets: number;
     }
   | { type: 'weapon_empty' }
-  | { type: 'weapon_reload_start'; duration: number }
-  | { type: 'weapon_reload_done' }
+  | { type: 'weapon_reload_start'; duration: number; soundProfile: SoundProfile }
+  | { type: 'weapon_reload_done'; soundProfile?: SoundProfile }
   | { type: 'weapon_swapped' }
   | { type: 'melee_swing'; x: number; y: number; angle: number }
   | {
@@ -29,6 +36,12 @@ export type GameEvent =
       killed: boolean;
     }
   | { type: 'explosion'; x: number; y: number; radius: number; color: string }
+  | {
+      type: 'lightning_chain';
+      segments: LightningSegment[];
+      color: string;
+      upgraded: boolean;
+    }
   | { type: 'player_damaged'; x: number; y: number; hp: number; maxHp: number }
   | { type: 'player_died' }
   | { type: 'points_gained'; amount: number; x: number; y: number; isCrit?: boolean }

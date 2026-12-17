@@ -31,6 +31,8 @@ export interface Player {
   weapons: [WeaponInstance, WeaponInstance | null];
   activeSlot: 0 | 1;
   fireCooldown: number;
+  burstRemaining: number;
+  burstTimer: number;
   reloadTimer: number;
   reloadDuration: number;
   meleeCooldown: number;
@@ -82,12 +84,22 @@ export interface Projectile {
   damage: number;
   critMultiplier: number;
   pierceLeft: number;
+  pierceFalloff: number;
+  distanceTraveled: number;
+  maxRange: number;
+  falloffStart: number;
+  minRangeDamageRatio: number;
   splashRadius: number;
   splashDamage: number;
+  chainCount: number;
+  chainRange: number;
+  chainDamageRatio: number;
   life: number;
   maxLife: number;
   color: string;
   isWonder: boolean;
+  isTesla: boolean;
+  isSniper: boolean;
   isUpgraded: boolean;
   hitZombieIds: Set<number>;
 }
